@@ -417,6 +417,48 @@
             </div>
 
             <div class="form-group form-group-sm">
+                <?= form_label(lang('Config.scale_enabled'), 'scale_enabled', ['class' => 'control-label col-xs-3 col-sm-2']) ?>
+                <div class="col-xs-1">
+                    <?= form_checkbox([
+                        'name'    => 'scale_enabled',
+                        'id'      => 'scale_enabled',
+                        'value'   => 'scale_enabled',
+                        'checked' => (string) ($config['scale_enabled'] ?? '0') === '1'
+                    ]) ?>
+                </div>
+                <div class="col-xs-1">
+                    <span class="glyphicon glyphicon-info-sign" data-toggle="tooltip" data-placement="right" title="<?= esc(lang('Config.scale_enabled_tooltip'), 'attr') ?>"></span>
+                </div>
+            </div>
+
+            <div class="form-group form-group-sm">
+                <?= form_label(lang('Config.scale_baud_rate'), 'scale_baud_rate', ['class' => 'control-label col-xs-3 col-sm-2']) ?>
+                <div class="col-xs-2">
+                    <?= form_dropdown('scale_baud_rate', array_combine(['1200', '2400', '4800', '9600', '19200', '38400', '57600', '115200'], ['1200', '2400', '4800', '9600', '19200', '38400', '57600', '115200']), (string) ($config['scale_baud_rate'] ?? '9600'), ['id' => 'scale_baud_rate', 'class' => 'form-control input-sm']) ?>
+                </div>
+                <div class="col-xs-2">
+                    <?= form_dropdown('scale_unit', ['kg' => lang('Config.scale_unit_kg'), 'g' => lang('Config.scale_unit_g')], (string) ($config['scale_unit'] ?? 'kg'), ['id' => 'scale_unit', 'class' => 'form-control input-sm', 'title' => lang('Config.scale_unit')]) ?>
+                </div>
+            </div>
+
+            <div class="form-group form-group-sm">
+                <?= form_label(lang('Config.scale_pattern'), 'scale_pattern', ['class' => 'control-label col-xs-3 col-sm-2']) ?>
+                <div class="col-xs-4">
+                    <?= form_input([
+                        'name'        => 'scale_pattern',
+                        'id'          => 'scale_pattern',
+                        'class'       => 'form-control input-sm',
+                        'dir'         => 'ltr',
+                        'placeholder' => '([-+]?\\d+(?:[.,]\\d+)?)\\s*(kg|g)?',
+                        'value'       => $config['scale_pattern'] ?? ''
+                    ]) ?>
+                </div>
+                <div class="col-xs-1">
+                    <span class="glyphicon glyphicon-info-sign" data-toggle="tooltip" data-placement="right" title="<?= esc(lang('Config.scale_pattern_tooltip'), 'attr') ?>"></span>
+                </div>
+            </div>
+
+            <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.include_hsn'), 'include_hsn', ['class' => 'control-label col-xs-3 col-sm-2']) ?>
                 <div class="col-xs-9">
                     <?= form_checkbox([

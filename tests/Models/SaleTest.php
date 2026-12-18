@@ -1157,6 +1157,143 @@ class SaleTest extends CIUnitTestCase
         $this->assertEqualsWithDelta(10.0, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.001);
     }
 
+    /**
+     * 50 kg of mushrooms bought as 40 half-kilo and 30 one-kilo sealed packs, no loose stock.
+     *
+     * @return array{int, int, int} item, half-kilo package, one-kilo package
+     */
+    private function createMushroomStock(): array
+    {
+        $itemId = $this->createTestItem(HAS_STOCK);
+        \Config\Database::connect()->table('items')->where('item_id', $itemId)->update(['base_unit' => UNIT_WEIGHT]);
+        \Config\Database::connect()->table('item_quantities')->insert([
+            'item_id'     => $itemId,
+            'location_id' => self::LOCATION_ID,
+            'quantity'    => 0,
+        ]);
+
+        $halfKilo = $this->createTestPackage($itemId, 0.5, 40, self::LOCATION_ID);
+        $oneKilo = $this->createTestPackage($itemId, 1.0, 30, self::LOCATION_ID);
+
+        return [$itemId, $halfKilo, $oneKilo];
+    }
+
+    private function saveCompletedSale(array $items, array $openings, int $employeeId, int $saleType = SALE_TYPE_POS): int
+    {
+        $saleStatus = (string) COMPLETED;
+        $salesTaxes = [[], []];
+        $payments = [];
+
+        return model(Sale::class)->save_value(
+            NEW_ENTRY,
+            $saleStatus,
+            $items,
+            NEW_ENTRY,
+            $employeeId,
+            'package test',
+            null,
+            null,
+            null,
+            $saleType,
+            $payments,
+            null,
+            $salesTaxes,
+            $openings
+        );
+    }
+
+    private function packageLine(int $itemId, int $packageId, float $quantity, int $line): array
+    {
+        $cartLine = $this->buildCartLine($itemId, $quantity, 10.00)[0];
+        $cartLine['line'] = $line;
+        $cartLine['package_id'] = $packageId;
+
+        return $cartLine;
+    }
+
+    public function testSaveValue_OpensChosenPackageBeforeSellingLoose(): void
+    {
+        $employeeId = $this->createEmployee();
+        [$itemId, $halfKilo, $oneKilo] = $this->createMushroomStock();
+
+        $items = $this->buildCartLine($itemId, 0.4, 120.00);
+        $items[1] = $this->packageLine($itemId, $oneKilo, 1, 1);
+        $openings = [[
+            'item_id'     => $itemId,
+            'package_id'  => $oneKilo,
+            'location_id' => self::LOCATION_ID,
+            'quantity'    => 1.0,
+            'content_qty' => 1.0,
+        ]];
+
+        $saleId = $this->saveCompletedSale($items, $openings, $employeeId);
+
+        $this->assertGreaterThan(0, $saleId);
+        $this->assertEqualsWithDelta(0.6, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.0001);
+        $this->assertEqualsWithDelta(28.0, $this->getPackageQuantity($oneKilo, self::LOCATION_ID), 0.0001);
+        $this->assertEqualsWithDelta(40.0, $this->getPackageQuantity($halfKilo, self::LOCATION_ID), 0.0001);
+        $this->assertCount(1, model(\App\Models\Sale_package_opening::class)->getBySale($saleId));
+    }
+
+    public function testSaveValue_RejectsLooseSaleNotCoveredWhileSealedPackagesExist(): void
+    {
+        $employeeId = $this->createEmployee();
+        [$itemId, , $oneKilo] = $this->createMushroomStock();
+        $salesBefore = $this->countSalesRows();
+
+        $result = $this->saveCompletedSale($this->buildCartLine($itemId, 0.4, 120.00), [], $employeeId);
+
+        $this->assertSame(PACKAGE_OPENING_REQUIRED, $result);
+        $this->assertSame($salesBefore, $this->countSalesRows());
+        $this->assertEqualsWithDelta(0.0, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.0001);
+        $this->assertEqualsWithDelta(30.0, $this->getPackageQuantity($oneKilo, self::LOCATION_ID), 0.0001);
+    }
+
+    public function testSaveValue_RejectsSellingMoreSealedPackagesThanInStock(): void
+    {
+        $employeeId = $this->createEmployee();
+        [$itemId, $halfKilo] = $this->createMushroomStock();
+
+        $result = $this->saveCompletedSale([0 => $this->packageLine($itemId, $halfKilo, 41, 0)], [], $employeeId);
+
+        $this->assertSame(INSUFFICIENT_STOCK, $result);
+        $this->assertEqualsWithDelta(40.0, $this->getPackageQuantity($halfKilo, self::LOCATION_ID), 0.0001);
+    }
+
+    public function testSaveValue_AcceptsReturnedPackageIntoSealedStock(): void
+    {
+        $employeeId = $this->createEmployee();
+        [$itemId, $halfKilo] = $this->createMushroomStock();
+
+        $saleId = $this->saveCompletedSale([0 => $this->packageLine($itemId, $halfKilo, -1, 0)], [], $employeeId, SALE_TYPE_RETURN);
+
+        $this->assertGreaterThan(0, $saleId);
+        $this->assertEqualsWithDelta(41.0, $this->getPackageQuantity($halfKilo, self::LOCATION_ID), 0.0001);
+    }
+
+    public function testDelete_RestoresSoldPackagesAndKeepsOpenedPackagesOpen(): void
+    {
+        $employeeId = $this->createEmployee();
+        [$itemId, , $oneKilo] = $this->createMushroomStock();
+
+        $items = $this->buildCartLine($itemId, 0.4, 120.00);
+        $items[1] = $this->packageLine($itemId, $oneKilo, 1, 1);
+        $openings = [[
+            'item_id'     => $itemId,
+            'package_id'  => $oneKilo,
+            'location_id' => self::LOCATION_ID,
+            'quantity'    => 1.0,
+            'content_qty' => 1.0,
+        ]];
+        $saleId = $this->saveCompletedSale($items, $openings, $employeeId);
+
+        $this->assertTrue(model(Sale::class)->delete($saleId, false, true, $employeeId));
+
+        // The opened kilo stays loose (1.0 kg); only the whole pack goes back to sealed stock
+        $this->assertEqualsWithDelta(1.0, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.0001);
+        $this->assertEqualsWithDelta(29.0, $this->getPackageQuantity($oneKilo, self::LOCATION_ID), 0.0001);
+    }
+
     public function testGetAllSuspended_ReturnsEmptyArrayWhenQueryFails(): void
     {
         $model = $this->modelWithFailingQuery(Sale::class);

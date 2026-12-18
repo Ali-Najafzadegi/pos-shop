@@ -135,7 +135,7 @@
                 tr.appendChild(td);
 
                 td = document.createElement('td');
-                td.appendChild(document.createTextNode(parseFloat(data['trans_inventory']).toFixed(<?= quantity_decimals() ?>)));
+                td.appendChild(document.createTextNode(data['quantity_label'] || parseFloat(data['trans_inventory']).toFixed(<?= quantity_decimals() ?>)));
                 td.setAttribute("style", "text-align: center");
                 tr.appendChild(td);
 

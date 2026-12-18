@@ -25,6 +25,7 @@ return [
     'find_or_scan_item'            => 'جستجو یا اسکن کالا',
     'find_or_scan_item_or_receipt' => 'جستجو یا اسکن کالا یا رسید',
     'id'                           => 'شماره خرید',
+    'inventory_delete_comment'     => 'حذف خرید {receiving}',
     'item_name'                    => 'نام کالا',
     'mode'                         => 'نوع عملیات',
     'new_supplier'                 => 'تأمین‌کننده جدید',

@@ -15,6 +15,8 @@ use App\Models\Giftcard;
 use App\Models\Inventory;
 use App\Models\Item;
 use App\Models\Item_kit;
+use App\Models\Item_package;
+use App\Models\Sale_package_opening;
 use App\Models\Sale;
 use App\Models\Stock_location;
 use App\Models\Tokens\Token_invoice_count;
@@ -41,6 +43,7 @@ class Sales extends Secure_Controller
     protected Employee $employee;
     private Item $item;
     private Item_kit $item_kit;
+    private Item_package $itemPackage;
     private Sale $sale;
     private Stock_location $stock_location;
     private array $config;
@@ -58,6 +61,7 @@ class Sales extends Secure_Controller
         $this->config = config(OSPOS::class)->settings;
 
         $this->customer = model(Customer::class);
+        $this->itemPackage = model(Item_package::class);
         $this->sale = model(Sale::class);
         $this->item = model(Item::class);
         $this->item_kit = model(Item_kit::class);
@@ -213,6 +217,7 @@ class Sales extends Secure_Controller
             }
         }
         $suggestions = array_merge($suggestions, $this->item->get_search_suggestions($search, ['search_custom' => false, 'is_deleted' => false], true));
+        $suggestions = array_merge($suggestions, $this->itemPackage->getSearchSuggestions((string) $search));
         $suggestions = array_merge($suggestions, $this->item_kit->get_search_suggestions($search));
 
         return $this->response->setJSON($suggestions);
@@ -451,7 +456,7 @@ class Sales extends Secure_Controller
         } else {
             if ($paymentType === lang('Sales.giftcard')) {
                 // For giftcard payments, the register input amount_tendered becomes the giftcard number
-                $amountTendered = parse_decimals($this->request->getPost('amount_tendered'));
+                $amountTendered = parse_currency($this->request->getPost('amount_tendered'));
                 $giftcardNumber = $amountTendered;
 
                 $payments = $this->sale_lib->getPayments();
@@ -502,7 +507,7 @@ class Sales extends Secure_Controller
             } elseif ($paymentType === lang('Sales.cash')) {
                 $amountDue = $this->sale_lib->get_total();
                 $salesTotal = $this->sale_lib->get_total(false);
-                $amountTendered = parse_decimals($this->request->getPost('amount_tendered'));
+                $amountTendered = parse_currency($this->request->getPost('amount_tendered'));
                 $this->sale_lib->addPayment($paymentType, $amountTendered);
                 $cashAdjustmentAmount = $amountDue - $salesTotal;
                 if ($cashAdjustmentAmount <> 0) {
@@ -510,7 +515,7 @@ class Sales extends Secure_Controller
                     $this->sale_lib->addPayment(lang('Sales.cash_adjustment'), $cashAdjustmentAmount, null, CASH_ADJUSTMENT_TRUE);
                 }
             } else {
-                $amountTendered = parse_decimals($this->request->getPost('amount_tendered'));
+                $amountTendered = parse_currency($this->request->getPost('amount_tendered'));
                 $referenceCode = $this->request->getPost('reference_code');
                 $this->sale_lib->addPayment($paymentType, $amountTendered, $referenceCode);
             }
@@ -563,8 +568,34 @@ class Sales extends Secure_Controller
         $this->token_lib->parse_barcode($quantity, $price, $item_id_or_number_or_item_kit_or_receipt);
         $item_id_or_number_or_item_kit_or_receipt = $this->item->resolveKeyboardLayout((string) $item_id_or_number_or_item_kit_or_receipt);
         $mode = $this->sale_lib->get_mode();
+
+        // The quantity box under the search field sets the quantity of the next item added
+        $postedQuantity = trim((string) $this->request->getPost('quantity'));
+        if ($postedQuantity !== '') {
+            $parsedQuantity = parse_quantity($postedQuantity);
+
+            if ($parsedQuantity === false || (float) $parsedQuantity <= 0) {
+                $data['error'] = lang('Sales.quantity_invalid');
+                return $this->reload($data);
+            }
+            $quantity = (string) $parsedQuantity;
+        }
+
         $quantity = ($mode == 'return') ? -$quantity : $quantity;
         $item_location = $this->sale_lib->get_sale_location();
+        $package = $this->resolvePackage((string) $item_id_or_number_or_item_kit_or_receipt);
+
+        if ($package !== null) {
+            $data['error'] = $this->addPackageLine($package, (float) $quantity, (int) $item_location, $discount, (int) $discount_type);
+
+            return $this->reload($data);
+        }
+
+        $unitError = $this->checkUnitQuantity((string) $item_id_or_number_or_item_kit_or_receipt, (float) $quantity);
+        if ($unitError !== null) {
+            $data['error'] = $unitError;
+            return $this->reload($data);
+        }
 
         if ($mode == 'return' && ctype_digit(trim($item_id_or_number_or_item_kit_or_receipt))) {
             $item_id_or_number_or_item_kit_or_receipt = 'POS ' . trim($item_id_or_number_or_item_kit_or_receipt);
@@ -620,6 +651,122 @@ class Sales extends Secure_Controller
     }
 
     /**
+     * Records which sealed packages the seller opens to cover a loose quantity.
+     * Used in app/Views/sales/register.php
+     *
+     * @noinspection PhpUnused
+     */
+    public function postOpenPackage(): ResponseInterface|string
+    {
+        $itemId = (int) $this->request->getPost('item_id', FILTER_SANITIZE_NUMBER_INT);
+        $locationId = (int) $this->request->getPost('location_id', FILTER_SANITIZE_NUMBER_INT);
+        $packageId = (int) $this->request->getPost('package_id', FILTER_SANITIZE_NUMBER_INT);
+        $count = parse_quantity((string) $this->request->getPost('count'));
+        $data = [];
+
+        $package = $this->itemPackage->getInfo($packageId);
+
+        if ($package === null || (int) $package['item_id'] !== $itemId || (int) $package['deleted'] === 1
+            || !$this->stock_location->is_allowed_location($locationId, 'sales')
+            || $count === false || $count < 0 || !is_valid_unit_quantity($count, UNIT_COUNT)) {
+            $data['error'] = lang('Sales.package_open_invalid');
+            return $this->reload($data);
+        }
+
+        $current = $this->sale_lib->getPackageOpenings()[$itemId . ':' . $locationId][$packageId] ?? 0;
+        $free = $this->sale_lib->getAvailablePackages($packageId, $locationId) + $current;
+
+        if ((float) $count > $free) {
+            $data['error'] = lang('Sales.package_not_enough', ['package' => $package['name'], 'available' => format_unit_quantity($free, UNIT_COUNT)]);
+            return $this->reload($data);
+        }
+
+        $this->sale_lib->setPackageOpening($itemId, $locationId, $packageId, (float) $count);
+
+        return $this->reload($data);
+    }
+
+    /**
+     * A search value that refers to a sealed package: a package suggestion or a package barcode.
+     */
+    private function resolvePackage(string $input): ?array
+    {
+        if (str_starts_with($input, PACKAGE_SEARCH_PREFIX)) {
+            $package = $this->itemPackage->getInfo((int) substr($input, strlen(PACKAGE_SEARCH_PREFIX)));
+
+            return $package !== null && (int) $package['deleted'] === 0 ? $package : null;
+        }
+
+        return $this->itemPackage->findByBarcode($input);
+    }
+
+    private function addPackageLine(array $package, float $quantity, int $locationId, string $discount, int $discountType): ?string
+    {
+        if ($package['unit_price'] === null) {
+            return lang('Sales.package_price_missing', ['package' => $package['name']]);
+        }
+
+        if (!is_valid_unit_quantity($quantity, UNIT_COUNT)) {
+            return lang('Sales.quantity_must_be_whole');
+        }
+
+        if ($quantity > 0 && !$this->sale_lib->is_return_mode()) {
+            $available = $this->sale_lib->getAvailablePackages((int) $package['package_id'], $locationId);
+
+            if ($quantity > $available) {
+                return lang('Sales.package_not_enough', ['package' => $package['name'], 'available' => format_unit_quantity(max(0, $available), UNIT_COUNT)]);
+            }
+        }
+
+        $itemId = (string) $package['item_id'];
+        $added = $this->sale_lib->add_item(
+            $itemId,
+            $locationId,
+            (string) $quantity,
+            $discount,
+            $discountType,
+            packageId: (int) $package['package_id']
+        );
+
+        return $added ? null : lang('Sales.unable_to_add_item');
+    }
+
+    /**
+     * Counted items are sold in whole numbers; weights and volumes to the gram / millilitre.
+     */
+    private function checkUnitQuantity(string $itemIdOrNumber, float $quantity): ?string
+    {
+        $itemInfo = $this->item->get_info_by_id_or_number($itemIdOrNumber);
+
+        if (empty($itemInfo) || is_valid_unit_quantity($quantity, $itemInfo->base_unit ?? UNIT_COUNT)) {
+            return null;
+        }
+
+        return normalize_base_unit($itemInfo->base_unit ?? UNIT_COUNT) === UNIT_COUNT
+            ? lang('Sales.quantity_must_be_whole')
+            : lang('Sales.quantity_too_precise');
+    }
+
+    private function checkCartLineQuantity(array $cartLine, float $quantity, int $line): ?string
+    {
+        $baseUnit = empty($cartLine['package_id']) ? ($cartLine['base_unit'] ?? UNIT_COUNT) : UNIT_COUNT;
+
+        if (!is_valid_unit_quantity($quantity, $baseUnit)) {
+            return normalize_base_unit($baseUnit) === UNIT_COUNT ? lang('Sales.quantity_must_be_whole') : lang('Sales.quantity_too_precise');
+        }
+
+        if (!empty($cartLine['package_id']) && $quantity > 0 && !$this->sale_lib->is_return_mode()) {
+            $available = $this->sale_lib->getAvailablePackages((int) $cartLine['package_id'], (int) $cartLine['item_location'], $line);
+
+            if ($quantity > $available) {
+                return lang('Sales.package_not_enough', ['package' => $cartLine['package_name'], 'available' => format_unit_quantity(max(0, $available), UNIT_COUNT)]);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Edit an item in the sale. Used in app/Views/sales/register.php
      *
      * @noinspection PhpUnused
@@ -646,19 +793,27 @@ class Sales extends Secure_Controller
         if ($this->validate($rules, $messages)) {
             $description = $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $serialnumber = $this->request->getPost('serialnumber', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $price = parse_decimals($this->request->getPost('price'));
+            $price = parse_currency($this->request->getPost('price'));
             $price = $price !== false ? number_format((float) $price, totals_decimals(), '.', '') : $price;
             $quantity = parse_decimals($this->request->getPost('quantity'));
             $discount_type = $this->request->getPost('discount_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $discount = $discount_type
-                ? parse_quantity($this->request->getPost('discount'))
-                : parse_decimals($this->request->getPost('discount'));
+            $discount = parse_discount($this->request->getPost('discount'), $discount_type);
             $discount = $discount ?: 0;
 
             // Return mode legitimately uses negative quantities for refunds
             if ($this->sale_lib->get_mode() != 'return' && $quantity < 0) {
                 $data['error'] = lang('Sales.negative_quantity_invalid');
                 return $this->reload($data);
+            }
+
+            $cartLine = $this->sale_lib->get_cart()[$line] ?? null;
+            if ($cartLine !== null && $quantity !== false) {
+                $lineError = $this->checkCartLineQuantity($cartLine, (float) $quantity, (int) $line);
+
+                if ($lineError !== null) {
+                    $data['error'] = $lineError;
+                    return $this->reload($data);
+                }
             }
 
             // Business logic: discount bounds depend on discount_type and item values
@@ -683,7 +838,7 @@ class Sales extends Secure_Controller
 
             $item_location = $this->request->getPost('location', FILTER_SANITIZE_NUMBER_INT);
             $discounted_total = $this->request->getPost('discounted_total') != ''
-                ? parse_decimals($this->request->getPost('discounted_total') ?? '')
+                ? parse_currency($this->request->getPost('discounted_total') ?? '')
                 : null;
 
             $this->sale_lib->edit_item($line, $description, $serialnumber, $quantity, $discount, $discount_type, $price, $discounted_total);
@@ -877,7 +1032,7 @@ class Sales extends Secure_Controller
                 $invoiceView = $invoiceType;
 
                 // Save the data to the sales table
-                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails);
+                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $this->sale_lib->getPackageOpeningsForSave());
                 $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
                 // Resort and filter cart lines for printing
@@ -889,11 +1044,18 @@ class Sales extends Secure_Controller
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
                     return $this->reload($data);
+                } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
+                    $data['error_message'] = lang('Sales.package_not_enough_stock');
+                    return $this->reload($data);
+                } elseif ($data['sale_id_num'] === PACKAGE_OPENING_REQUIRED) {
+                    $data['error_message'] = lang('Sales.package_opening_required');
+                    return $this->reload($data);
                 } elseif ($data['sale_id_num'] == NEW_ENTRY) {
                     $data['error_message'] = lang('Sales.transaction_failed');
                     return $this->reload($data);
                 } else {
                     $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['sale_id']);
+                    $data['package_openings'] = model(Sale_package_opening::class)->getBySale((int) $data['sale_id_num']);
 
                     $pluginData = decodePluginData($this->request->getPost('plugin_data'));
                     triggerPluginEvent('sale_completed', $data['sale_id_num'], $saleType, $pluginData);
@@ -925,13 +1087,19 @@ class Sales extends Secure_Controller
                 $data['sale_status'] = SUSPENDED;
                 $saleType = SALE_TYPE_WORK_ORDER;
 
-                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails);
+                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $this->sale_lib->getPackageOpeningsForSave());
 
                 if ($data['sale_id_num'] === INSUFFICIENT_GIFTCARD_BALANCE) {
                     $data['error_message'] = lang('Sales.insufficient_giftcard_balance');
                     return $this->reload($data);
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
+                    return $this->reload($data);
+                } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
+                    $data['error_message'] = lang('Sales.package_not_enough_stock');
+                    return $this->reload($data);
+                } elseif ($data['sale_id_num'] === PACKAGE_OPENING_REQUIRED) {
+                    $data['error_message'] = lang('Sales.package_opening_required');
                     return $this->reload($data);
                 } elseif ($data['sale_id_num'] == NEW_ENTRY) {
                     $data['error_message'] = lang('Sales.transaction_failed');
@@ -965,13 +1133,19 @@ class Sales extends Secure_Controller
                 $data['sale_status'] = SUSPENDED;
                 $saleType = SALE_TYPE_QUOTE;
 
-                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails);
+                $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $this->sale_lib->getPackageOpeningsForSave());
 
                 if ($data['sale_id_num'] === INSUFFICIENT_GIFTCARD_BALANCE) {
                     $data['error_message'] = lang('Sales.insufficient_giftcard_balance');
                     return $this->reload($data);
                 } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                     $data['error_message'] = lang('Sales.insufficient_reward_points');
+                    return $this->reload($data);
+                } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
+                    $data['error_message'] = lang('Sales.package_not_enough_stock');
+                    return $this->reload($data);
+                } elseif ($data['sale_id_num'] === PACKAGE_OPENING_REQUIRED) {
+                    $data['error_message'] = lang('Sales.package_opening_required');
                     return $this->reload($data);
                 } elseif ($data['sale_id_num'] == NEW_ENTRY) {
                     $data['error_message'] = lang('Sales.transaction_failed');
@@ -995,7 +1169,7 @@ class Sales extends Secure_Controller
                 $saleType = SALE_TYPE_POS;
             }
 
-            $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails);
+            $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails, $this->sale_lib->getPackageOpeningsForSave());
 
             $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
@@ -1007,11 +1181,18 @@ class Sales extends Secure_Controller
             } elseif ($data['sale_id_num'] === INSUFFICIENT_REWARD_POINTS) {
                 $data['error_message'] = lang('Sales.insufficient_reward_points');
                 return $this->reload($data);
+            } elseif ($data['sale_id_num'] === INSUFFICIENT_STOCK) {
+                $data['error_message'] = lang('Sales.package_not_enough_stock');
+                return $this->reload($data);
+            } elseif ($data['sale_id_num'] === PACKAGE_OPENING_REQUIRED) {
+                $data['error_message'] = lang('Sales.package_opening_required');
+                return $this->reload($data);
             } elseif ($data['sale_id_num'] == NEW_ENTRY) {
                 $data['error_message'] = lang('Sales.transaction_failed');
                 return $this->reload($data);
             } else {
                 $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['sale_id']);
+                $data['package_openings'] = model(Sale_package_opening::class)->getBySale((int) $data['sale_id_num']);
 
                 // Validate receipt template to prevent path traversal
                 $receiptTemplate = $this->config['receipt_template'] ?? '';
@@ -1215,6 +1396,7 @@ class Sales extends Secure_Controller
         $data['transaction_time'] = to_datetime(strtotime($sale_info['sale_time']));
         $data['transaction_date'] = to_date(strtotime($sale_info['sale_time']));
         $data['show_stock_locations'] = $this->stock_location->showLocations('sales');
+        $data['package_openings'] = model(Sale_package_opening::class)->getBySale((int) $saleId);
 
         $data['include_hsn'] = (bool)$this->config['include_hsn'];
 
@@ -1334,6 +1516,8 @@ class Sales extends Secure_Controller
         $data['cash_rounding'] = $cash_rounding;
 
         $data['cart'] = $this->sale_lib->get_cart();
+        $data['package_opening_status'] = $this->sale_lib->getPackageOpeningStatus();
+        $data['scale_settings'] = scale_js_settings($this->config);
         $customer_info = $this->_load_customer_data($this->sale_lib->get_customer(), $data, true);
 
         $data['modes'] = $this->sale_lib->get_register_mode_options();
@@ -1647,9 +1831,9 @@ class Sales extends Secure_Controller
             $isStoredPayment = false;
             $paymentId = $this->request->getPost("payment_id_$i", FILTER_SANITIZE_NUMBER_INT);
             $paymentType = $this->request->getPost("payment_type_$i", FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $paymentAmount = parse_decimals($this->request->getPost("payment_amount_$i"));
+            $paymentAmount = parse_currency($this->request->getPost("payment_amount_$i"));
             $refundType = $this->request->getPost("refund_type_$i", FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $cashRefund = parse_decimals($this->request->getPost("refund_amount_$i"));
+            $cashRefund = parse_currency($this->request->getPost("refund_amount_$i"));
 
             // Existing payments: amounts must come from the database, not the request.
             // The code comment above states only the payment type may change for past payments.
@@ -1696,7 +1880,7 @@ class Sales extends Secure_Controller
         $referenceCodeNew = $this->request->getPost('reference_code_new', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null;
 
         if ($paymentType != PAYMENT_TYPE_UNASSIGNED && !empty($paymentAmountNew)) {
-            $paymentAmount = parse_decimals($paymentAmountNew);
+            $paymentAmount = parse_currency($paymentAmountNew);
             $cashRefund = 0;
             if ($paymentType == lang('Sales.cash_adjustment')) {
                 $cashAdjustment = CASH_ADJUSTMENT_TRUE;
@@ -1808,7 +1992,7 @@ class Sales extends Secure_Controller
         $data = [];
         $sales_taxes = [[], []];
 
-        $saleIdNum = $this->sale->save_value($saleId, $sale_status, $cart, $customer_id, $employeeId, $comment, $invoice_number, $work_order_number, $quote_number, $sale_type, $payments, $dinner_table, $sales_taxes);
+        $saleIdNum = $this->sale->save_value($saleId, $sale_status, $cart, $customer_id, $employeeId, $comment, $invoice_number, $work_order_number, $quote_number, $sale_type, $payments, $dinner_table, $sales_taxes, $this->sale_lib->getPackageOpeningsForSave());
 
         if ($saleIdNum === INSUFFICIENT_GIFTCARD_BALANCE) {
             $data['error'] = lang('Sales.insufficient_giftcard_balance');

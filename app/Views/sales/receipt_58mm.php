@@ -54,7 +54,7 @@
                 <td colspan="2"><?= esc(ucfirst($item['name'] . ' ' . $item['attribute_values'])) ?></td>
             </tr>
             <tr>
-                <td>&nbsp;&nbsp;<?= to_quantity_decimals($item['quantity']); ?> x <?= to_currency($item['price']); ?></td>
+                <td>&nbsp;&nbsp;<?= esc(line_quantity_label($item)); ?> x <?= to_currency($item['price']); ?></td>
                 <td style="text-align: <?= align_end() ?>;"><?= to_currency($item[($config['receipt_show_total_discount'] ? 'total' : 'discounted_total')]) ?></td>
             </tr>
             <?php if($config['receipt_show_serialnumber'] && !empty($item['serialnumber'])) { ?>
@@ -76,6 +76,7 @@
             
             <?php endforeach; ?>
         </table>
+        <?= view('sales/package_openings_note', ['package_openings' => $package_openings ?? []]) ?>
 
         <div class="totals_58">
         	<?php if($config['receipt_show_total_discount'] && $discount > 0) { ?>

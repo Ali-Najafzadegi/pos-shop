@@ -317,12 +317,12 @@ class Cashups extends Secure_Controller
     private function getCashupAmountsFromPost(): CashupAmounts
     {
         return new CashupAmounts(
-            parse_decimals($this->request->getPost('open_amount_cash')),
-            parse_decimals($this->request->getPost('transfer_amount_cash')),
-            parse_decimals($this->request->getPost('closed_amount_cash')),
-            parse_decimals($this->request->getPost('closed_amount_due')),
-            parse_decimals($this->request->getPost('closed_amount_card')),
-            parse_decimals($this->request->getPost('closed_amount_check'))
+            parse_currency($this->request->getPost('open_amount_cash')),
+            parse_currency($this->request->getPost('transfer_amount_cash')),
+            parse_currency($this->request->getPost('closed_amount_cash')),
+            parse_currency($this->request->getPost('closed_amount_due')),
+            parse_currency($this->request->getPost('closed_amount_card')),
+            parse_currency($this->request->getPost('closed_amount_check'))
         );
     }
 }

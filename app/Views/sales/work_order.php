@@ -128,7 +128,7 @@ if (isset($error_message)) {
                 <tr class="item-row">
                     <td><?= esc($item['item_number']) ?></td>
                     <td class="item-name"><?= esc($item['name']) ?></td>
-                    <td style="text-align: center;"><?= to_quantity_decimals($item['quantity']) ?></td>
+                    <td style="text-align: center;"><?= esc(line_quantity_label($item)) ?></td>
                     <td><?php if ($print_price_info) echo to_currency($item['price']) ?></td>
                     <td style="text-align: center;"><?= ($item['discount_type'] == FIXED) ? to_currency($item['discount']) : to_decimals($item['discount']) . '%' ?></td>
                     <td style="border-right: solid 1px; text-align: <?= align_end() ?>;"><?php if ($print_price_info) echo to_currency($item['discounted_total']) ?></td>

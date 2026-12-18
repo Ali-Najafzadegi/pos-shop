@@ -373,9 +373,9 @@ class Config extends Secure_Controller
             'theme'                             => $this->request->getPost('theme'),
             'login_form'                        => $this->request->getPost('login_form'),
             'default_sales_discount_type'       => $this->request->getPost('default_sales_discount_type') != null,
-            'default_sales_discount'            => parse_decimals($this->request->getPost('default_sales_discount')),
+            'default_sales_discount'            => parse_discount($this->request->getPost('default_sales_discount'), $this->request->getPost('default_sales_discount_type') !== null ? FIXED : PERCENT),
             'default_receivings_discount_type'  => $this->request->getPost('default_receivings_discount_type') != null,
-            'default_receivings_discount'       => parse_decimals($this->request->getPost('default_receivings_discount')),
+            'default_receivings_discount'       => parse_discount($this->request->getPost('default_receivings_discount'), $this->request->getPost('default_receivings_discount_type') !== null ? FIXED : PERCENT),
             'enforce_privacy'                   => $this->request->getPost('enforce_privacy') != null,
             'receiving_calculate_average_price' => $this->request->getPost('receiving_calculate_average_price') != null,
             'lines_per_page'                    => $this->request->getPost('lines_per_page', FILTER_SANITIZE_NUMBER_INT),
@@ -394,6 +394,10 @@ class Config extends Secure_Controller
             'giftcard_number'                   => $this->request->getPost('giftcard_number'),
             'derive_sale_quantity'              => $this->request->getPost('derive_sale_quantity') != null,
             'multi_pack_enabled'                => $this->request->getPost('multi_pack_enabled') != null,
+            'scale_enabled'                     => $this->request->getPost('scale_enabled') != null,
+            'scale_baud_rate'                   => (string) max(300, min(115200, (int) $this->request->getPost('scale_baud_rate'))),
+            'scale_unit'                        => $this->request->getPost('scale_unit') === 'g' ? 'g' : 'kg',
+            'scale_pattern'                     => $this->validScalePattern((string) $this->request->getPost('scale_pattern')),
             'include_hsn'                       => $this->request->getPost('include_hsn') != null,
             'category_dropdown'                 => $this->request->getPost('category_dropdown') != null
         ];
@@ -465,6 +469,21 @@ class Config extends Secure_Controller
     }
 
     /**
+     * The scale pattern is used as a JavaScript regular expression; anything too long
+     * or with characters that cannot be part of such a pattern is dropped.
+     */
+    private function validScalePattern(string $pattern): string
+    {
+        $pattern = trim($pattern);
+
+        if ($pattern === '' || mb_strlen($pattern) > 200 || @preg_match('/' . str_replace('/', '\\/', $pattern) . '/', '') === false) {
+            return '';
+        }
+
+        return $pattern;
+    }
+
+    /**
      * Saves locale configuration. Used in app/Views/configs/locale_config.php
      *
      * @throws ReflectionException
@@ -511,7 +530,8 @@ class Config extends Secure_Controller
             'cash_rounding_code'         => $this->request->getPost('cash_rounding_code'),
             'financial_year'             => $this->request->getPost('financial_year', FILTER_SANITIZE_NUMBER_INT),
             'calendar'                   => $this->request->getPost('calendar') === 'gregorian' ? 'gregorian' : 'jalali',
-            'persian_digits'             => $this->request->getPost('persian_digits') != null
+            'persian_digits'             => $this->request->getPost('persian_digits') != null,
+            'money_display_factor'       => $this->request->getPost('money_display_factor') === '10' ? '10' : '1'
         ];
 
         $success = $this->appconfig->batch_save($batchSaveData);

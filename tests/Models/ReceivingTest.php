@@ -107,4 +107,28 @@ class ReceivingTest extends CIUnitTestCase
         $this->assertTrue($deleteResult);
         $this->assertEqualsWithDelta(0.0, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.001);
     }
+
+    public function testSaveValue_AddsReceivedPackagesToSealedStockAndDeleteReversesThem(): void
+    {
+        $employeeId = $this->createEmployee();
+        $supplierId = $this->createSupplier();
+        $itemId     = $this->createTestItem(HAS_STOCK);
+        $packageId  = $this->createTestPackage($itemId, 1.0, 0, self::LOCATION_ID);
+
+        $receivingModel = model(Receiving::class);
+        $items = $this->buildReceivingLine($itemId, 10, 800.00);
+        $items[0]['package_id'] = $packageId;
+        $items[1] = $this->buildReceivingLine($itemId, 2.5, 80.00)[0];
+        $items[1]['line'] = 1;
+
+        $receivingId = $receivingModel->save_value($items, $supplierId, $employeeId, 'packages', 'REF-' . uniqid(), 'Cash');
+
+        $this->assertGreaterThan(0, $receivingId);
+        $this->assertEqualsWithDelta(10.0, $this->getPackageQuantity($packageId, self::LOCATION_ID), 0.001);
+        $this->assertEqualsWithDelta(2.5, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.001);
+
+        $this->assertTrue($receivingModel->delete_value($receivingId, $employeeId, true));
+        $this->assertEqualsWithDelta(0.0, $this->getPackageQuantity($packageId, self::LOCATION_ID), 0.001);
+        $this->assertEqualsWithDelta(0.0, $this->getItemQuantity($itemId, self::LOCATION_ID), 0.001);
+    }
 }

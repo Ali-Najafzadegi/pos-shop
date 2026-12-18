@@ -91,6 +91,10 @@ if (isset($success)) {
                 <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => '1']) ?>
             </li>
 
+            <li class="pull-left">
+                <?= form_input(['name' => 'quantity', 'id' => 'next_quantity', 'class' => 'form-control input-sm', 'size' => '6', 'placeholder' => lang('Sales.next_quantity'), 'title' => lang('Sales.next_quantity_tooltip'), 'autocomplete' => 'off']) ?>
+            </li>
+
             <li class="pull-right">
                 <button id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-btn-new="<?= lang('Common.new') ?>" data-href="<?= "items/view" ?>" title="<?= lang('Sales.new_item') ?>">
                     <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang('Sales.new_item') ?>
@@ -137,7 +141,11 @@ if (isset($success)) {
                         <td><?= esc($item['item_number']) ?></td>
                         <td style="text-align: center;">
                             <?= esc($item['name'] . ' ' . implode(' ', [$item['attribute_values'], $item['attribute_dtvalues']])) ?><br>
-                            <?= '[' . lang('Sales.stock_in_location', [to_quantity_decimals($item['in_stock']), esc($item['stock_name'])]) . ']' ?>
+                            <?php if (!empty($item['package_id'])) { ?>
+                                <?= '[' . esc(lang('Sales.package_in_stock', ['count' => format_unit_quantity($item['in_stock'], UNIT_COUNT), 'location' => $item['stock_name']])) . ']' ?>
+                            <?php } else { ?>
+                                <?= '[' . esc(lang('Sales.stock_in_location', [format_unit_quantity_with_label($item['in_stock'], $item['base_unit'] ?? UNIT_COUNT), $item['stock_name']])) . ']' ?>
+                            <?php } ?>
                             <?= form_hidden('location', (string)$item['item_location']) ?>
                         </td>
 
@@ -158,7 +166,11 @@ if (isset($success)) {
                         <?php } ?>
 
                         <td>
-                            <?= form_input(['name' => 'quantity', 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'onClick' => 'this.select();']) ?>
+                            <?php $lineUnit = !empty($item['package_id']) ? UNIT_COUNT : ($item['base_unit'] ?? UNIT_COUNT); ?>
+                            <div class="input-group input-group-sm">
+                                <?= form_input(['name' => 'quantity', 'class' => 'form-control input-sm', 'style' => 'min-width: 5em;', 'value' => format_unit_quantity($item['quantity'], $lineUnit), 'onClick' => 'this.select();']) ?>
+                                <span class="input-group-addon"><?= esc(!empty($item['package_id']) ? lang('Sales.package_unit') : unit_label($lineUnit)) ?></span>
+                            </div>
                         </td>
                         <td>
                             <?= form_dropdown(
@@ -445,6 +457,13 @@ if (isset($success)) {
         });
 
         $('#item').focus();
+
+        $('#next_quantity').keypress(function(e) {
+            if (e.which == 13) {
+                $('#item').focus();
+                return false;
+            }
+        });
 
         $('#item').keypress(function(e) {
             if (e.which == 13) {

@@ -66,7 +66,7 @@
                 <tr>
                     <td><?= esc(ucfirst($item['name'] . ' ' . $item['attribute_values'])) ?></td>
                     <td><?= to_currency($item['price']) ?></td>
-                    <td><?= to_quantity_decimals($item['quantity']) ?></td>
+                    <td><?= esc(line_quantity_label($item)) ?></td>
                     <td class="total-value"><?= to_currency($item[($config['receipt_show_total_discount'] ? 'total' : 'discounted_total')]) ?></td>
                     <?php if ($config['receipt_show_tax_ind']) { ?>
                         <td><?= esc($item['taxed_flag']) ?></td>
@@ -163,6 +163,8 @@
             <td class="total-value"><?= to_currency($amount_change) ?></td>
         </tr>
     </table>
+
+    <?= view('sales/package_openings_note', ['package_openings' => $package_openings ?? []]) ?>
 
     <div id="sale_return_policy">
         <?= nl2br(esc($config['return_policy'])) ?>

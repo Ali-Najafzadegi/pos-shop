@@ -5,6 +5,8 @@ namespace app\Libraries;
 use App\Models\Attribute;
 use App\Models\Item;
 use App\Models\Item_kit_items;
+use App\Models\Item_package;
+use App\Models\Item_package_quantity;
 use App\Models\Item_quantity;
 use App\Models\Receiving;
 use App\Models\Stock_location;
@@ -186,7 +188,7 @@ class Receiving_lib
         $this->session->remove('recv_stock_destination');
     }
 
-    public function add_item(string $itemId, int $quantity = 1, ?int $itemLocation = null, float $discount = 0, int $discountType = 0, ?float $price = null, ?string $description = null, ?string $serialNumber = null, ?float $receivingQuantity = null, ?int $receivingId = null, bool $includeDeleted = false): bool
+    public function add_item(string $itemId, float $quantity = 1, ?int $itemLocation = null, float $discount = 0, int $discountType = 0, ?float $price = null, ?string $description = null, ?string $serialNumber = null, ?float $receivingQuantity = null, ?int $receivingId = null, bool $includeDeleted = false, ?int $packageId = null): bool
     {
         $config = config(OSPOS::class)->settings;
         $itemInfo = $this->item->get_info_by_id_or_number($itemId, $includeDeleted);
@@ -197,6 +199,15 @@ class Receiving_lib
 
         $itemId = $itemInfo->item_id;
         $items = $this->get_cart();
+        $package = null;
+
+        if ($packageId !== null) {
+            $package = model(Item_package::class)->getInfo($packageId);
+
+            if ($package === null || (int) $package['item_id'] !== (int) $itemId) {
+                return false;
+            }
+        }
 
         $maxKey = 0;
         $itemAlreadyInSale = false;
@@ -207,7 +218,7 @@ class Receiving_lib
                 $maxKey = $item['line'];
             }
 
-            if ($item['item_id'] == $itemId && $item['item_location'] == $itemLocation) {
+            if ($item['item_id'] == $itemId && $item['item_location'] == $itemLocation && (int) ($item['package_id'] ?? 0) === (int) ($packageId ?? 0)) {
                 $itemAlreadyInSale = true;
                 $updateKey = $item['line'];
             }
@@ -216,7 +227,14 @@ class Receiving_lib
         $insertKey = $maxKey + 1;
         $itemInfo = $this->item->getInfo((int) $itemId);
 
-        $price = $price != null ? $price : $itemInfo->cost_price;
+        $price = $price != null ? $price : ($package !== null ? (float) $package['cost_price'] : $itemInfo->cost_price);
+
+        if ($package !== null) {
+            // A sealed package is received as one unit of its own
+            $itemInfo->name .= ' — ' . $package['name'];
+            $itemInfo->receiving_quantity = 1;
+            $receivingQuantity = 1.0;
+        }
 
         if ($config['multi_pack_enabled']) {
             $itemInfo->name .= NAME_SEPARATOR . $itemInfo->pack_name;
@@ -254,11 +272,16 @@ class Receiving_lib
                 'quantity'                   => $quantity,
                 'discount'                   => $discount,
                 'discount_type'              => $discountType,
-                'in_stock'                   => $this->item_quantity->get_item_quantity((int) $itemId, $itemLocation)->quantity,
+                'in_stock'                   => $package !== null
+                    ? model(Item_package_quantity::class)->getQuantity((int) $packageId, (int) $itemLocation)
+                    : $this->item_quantity->get_item_quantity((int) $itemId, $itemLocation)->quantity,
                 'price'                      => $price,
                 'receiving_quantity'         => $receivingQuantity,
                 'receiving_quantity_choices' => $receivingQuantityChoices,
-                'total'                      => $this->get_item_total($quantity, $price, $discount, $discountType, $receivingQuantity)
+                'total'                      => $this->get_item_total($quantity, $price, $discount, $discountType, $receivingQuantity),
+                'base_unit'                  => normalize_base_unit($itemInfo->base_unit ?? UNIT_COUNT),
+                'package_id'                 => $package !== null ? (int) $packageId : null,
+                'package_name'               => $package['name'] ?? null,
             ]
         ];
 
@@ -323,7 +346,7 @@ class Receiving_lib
         $this->clear_comment();
 
         foreach ($this->receiving->get_receiving_items($receivingId)->getResult() as $row) {
-            $this->add_item($row->item_id, -$row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true);
+            $this->add_item($row->item_id, -$row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true, $row->package_id !== null ? (int) $row->package_id : null);
         }
 
         $this->set_supplier($this->receiving->get_supplier($receivingId)->person_id);
@@ -346,7 +369,7 @@ class Receiving_lib
         $this->remove_supplier();
 
         foreach ($this->receiving->get_receiving_items($receivingId)->getResult() as $row) {
-            $this->add_item($row->item_id, $row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true);
+            $this->add_item($row->item_id, $row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true, $row->package_id !== null ? (int) $row->package_id : null);
         }
 
         $this->set_supplier((int) $this->receiving->get_supplier($receivingId)->person_id);

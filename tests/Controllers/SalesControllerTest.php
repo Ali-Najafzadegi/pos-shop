@@ -8,6 +8,7 @@ use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
 use CodeIgniter\Config\Services;
+use App\Models\Appconfig;
 use App\Models\Employee;
 use Config\Database;
 use Config\OSPOS;
@@ -61,6 +62,14 @@ class SalesControllerTest extends CIUnitTestCase
 
         parent::setUp();
 
+        // Amounts in these tests are posted in the stored unit; the toman display
+        // conversion has its own test below.
+        $this->setMoneyDisplayFactor('1');
+    }
+
+    private function setMoneyDisplayFactor(string $factor): void
+    {
+        model(Appconfig::class)->batch_save(['money_display_factor' => $factor]);
         config(OSPOS::class)->update_settings();
     }
 
@@ -381,6 +390,32 @@ class SalesControllerTest extends CIUnitTestCase
         $cart = $session->get('sales_cart');
         $this->assertEquals('3', $cart[1]['quantity']);
         $this->assertEquals(5.0, (float) $cart[1]['price']);
+    }
+
+    public function testPostEditItem_AcceptsTomanPriceShownForRialCartPrice(): void
+    {
+        $this->setMoneyDisplayFactor('10');
+        $cashierId = $this->createCashierWithoutChangePriceGrant();
+        $this->loginAs($cashierId);
+        $itemId = $this->createTestItem(HAS_NO_STOCK);
+        $this->seedCartLine(1, '50000.00', $itemId);
+
+        // The register shows 50,000 rial as 5,000 toman and posts it back unchanged
+        $response = $this->post('/sales/editItem/1', [
+            'description'  => 'Test Item',
+            'serialnumber' => '',
+            'price'        => to_currency_no_money('50000.00'),
+            'quantity'     => '2',
+            'discount'     => '0',
+            'location'     => '1',
+        ]);
+
+        $response->assertStatus(200);
+
+        // Unchanged price: the edit is accepted without the change-price grant
+        $cart = Services::session()->get('sales_cart');
+        $this->assertEquals('2', $cart[1]['quantity']);
+        $this->assertEquals(50000.0, (float) $cart[1]['price']);
     }
 
     public function testCashierWithGrantCanChangePrice(): void

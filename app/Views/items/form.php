@@ -110,6 +110,16 @@
         </div>
 
         <div class="form-group form-group-sm">
+            <?= form_label(lang('Items.base_unit'), 'base_unit', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-4">
+                <?= form_dropdown('base_unit', base_unit_options(), (string) $base_unit, ['id' => 'base_unit', 'class' => 'form-control input-sm']) ?>
+            </div>
+            <div class="col-xs-1">
+                <span class="glyphicon glyphicon-info-sign" data-toggle="tooltip" data-placement="right" title="<?= esc(lang('Items.base_unit_tooltip'), 'attr') ?>"></span>
+            </div>
+        </div>
+
+        <div class="form-group form-group-sm">
             <?= form_label(lang('Items.type'), 'item_type', !empty($basic_version) ? ['class' => 'control-label col-xs-3 text-danger required'] : ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
                 <label class="radio-inline">
@@ -300,18 +310,92 @@
 
         <?php foreach ($stock_locations as $key => $location_detail) { ?>
             <div class="form-group form-group-sm">
-                <?= form_label(lang('Items.quantity') . ' ' . $location_detail['location_name'], "quantity_$key", ['class' => 'control-label col-xs-3 text-danger required']) ?>
+                <?= form_label(lang('Items.quantity_open') . ' ' . $location_detail['location_name'], "quantity_$key", ['class' => 'control-label col-xs-3 text-danger required']) ?>
                 <div class="col-xs-4">
-                    <?= form_input([
-                        'name'    => "quantity_$key",
-                        'id'      => "quantity_$key",
-                        'class'   => 'required quantity form-control',
-                        'onClick' => 'this.select();',
-                        'value'   => isset($item_info->item_id) ? to_quantity_decimals($location_detail['quantity']) : to_quantity_decimals(0)
-                    ]) ?>
+                    <div class="input-group input-group-sm">
+                        <?= form_input([
+                            'name'    => "quantity_$key",
+                            'id'      => "quantity_$key",
+                            'class'   => 'required quantity form-control',
+                            'onClick' => 'this.select();',
+                            'value'   => format_unit_quantity(isset($item_info->item_id) ? $location_detail['quantity'] : 0, $base_unit)
+                        ]) ?>
+                        <span class="input-group-addon base-unit-label"><?= esc(unit_label($base_unit)) ?></span>
+                    </div>
                 </div>
             </div>
         <?php } ?>
+
+        <div class="form-group form-group-sm">
+            <?= form_label(lang('Items.packages'), 'package_add', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-8">
+                <p class="help-block small"><?= esc(lang('Items.packages_help')) ?></p>
+            </div>
+        </div>
+
+        <div id="package_list">
+            <?php
+            $packageRows = $packages;
+            $packageRows[] = null; // Template, cloned by the add button
+            foreach ($packageRows as $index => $package) {
+                $isTemplate = $package === null;
+                $prefix = $isTemplate ? 'packages[__index__]' : "packages[$index]";
+                $disabled = $isTemplate ? ['disabled' => 'disabled'] : [];
+            ?>
+                <div class="panel panel-default package-row<?= $isTemplate ? ' hidden package-template' : '' ?>">
+                    <div class="panel-body">
+                        <input type="hidden" name="<?= $prefix ?>[package_id]" value="<?= $isTemplate ? NEW_ENTRY : (int) $package['package_id'] ?>" <?= $isTemplate ? 'disabled' : '' ?>>
+                        <div class="row">
+                            <div class="col-xs-5">
+                                <label class="small"><?= lang('Items.package_name') ?></label>
+                                <?= form_input(['name' => "{$prefix}[name]", 'class' => 'form-control input-sm', 'value' => $isTemplate ? '' : $package['name'], 'placeholder' => lang('Items.package_name_placeholder')] + $disabled) ?>
+                            </div>
+                            <div class="col-xs-3">
+                                <label class="small"><?= lang('Items.package_kind') ?></label>
+                                <?= form_dropdown("{$prefix}[kind]", package_kind_options(), $isTemplate ? (string) PACKAGE_KIND_PACK : (string) $package['kind'], ['class' => 'form-control input-sm'] + $disabled) ?>
+                            </div>
+                            <div class="col-xs-3">
+                                <label class="small"><?= lang('Items.package_content') ?></label>
+                                <div class="input-group input-group-sm">
+                                    <?= form_input(['name' => "{$prefix}[content_qty]", 'class' => 'form-control input-sm', 'value' => $isTemplate ? '' : format_unit_quantity($package['content_qty'], $base_unit)] + $disabled) ?>
+                                    <span class="input-group-addon base-unit-label"><?= esc(unit_label($base_unit)) ?></span>
+                                </div>
+                            </div>
+                            <div class="col-xs-1">
+                                <label class="small">&nbsp;</label>
+                                <button type="button" class="btn btn-sm btn-danger package-remove" title="<?= esc(lang('Items.package_remove'), 'attr') ?>"><span class="glyphicon glyphicon-trash"></span></button>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-xs-3">
+                                <label class="small"><?= lang('Items.package_barcode') ?></label>
+                                <?= form_input(['name' => "{$prefix}[barcode]", 'class' => 'form-control input-sm', 'value' => $isTemplate ? '' : (string) $package['barcode']] + $disabled) ?>
+                            </div>
+                            <div class="col-xs-3">
+                                <label class="small"><?= lang('Items.package_unit_price') ?></label>
+                                <?= form_input(['name' => "{$prefix}[unit_price]", 'class' => 'form-control input-sm', 'value' => $isTemplate || $package['unit_price'] === null ? '' : to_currency_no_money($package['unit_price'])] + $disabled) ?>
+                            </div>
+                            <div class="col-xs-3">
+                                <label class="small"><?= lang('Items.package_cost_price') ?></label>
+                                <?= form_input(['name' => "{$prefix}[cost_price]", 'class' => 'form-control input-sm', 'value' => $isTemplate ? '' : to_currency_no_money($package['cost_price'])] + $disabled) ?>
+                            </div>
+                            <?php foreach ($stock_locations as $key => $location_detail) { ?>
+                                <div class="col-xs-3">
+                                    <label class="small"><?= esc(lang('Items.package_sealed', ['location' => $location_detail['location_name']])) ?></label>
+                                    <?= form_input(['name' => "{$prefix}[sealed_{$key}]", 'class' => 'form-control input-sm', 'value' => $isTemplate ? '0' : format_unit_quantity($package_quantities[(int) $package['package_id']][$key] ?? 0, UNIT_COUNT)] + $disabled) ?>
+                                </div>
+                            <?php } ?>
+                        </div>
+                    </div>
+                </div>
+            <?php } ?>
+        </div>
+
+        <div class="form-group form-group-sm">
+            <div class="col-xs-offset-3 col-xs-8">
+                <button type="button" class="btn btn-default btn-sm" id="package_add"><span class="glyphicon glyphicon-plus"></span> <?= lang('Items.package_add') ?></button>
+            </div>
+        </div>
 
         <div class="form-group form-group-sm">
             <?= form_label(lang('Items.receiving_quantity'), 'receiving_quantity', ['class' => 'control-label col-xs-3 text-danger required']) ?>
@@ -522,6 +606,29 @@
         }, "<?= lang('Attributes.attribute_value_invalid_chars') ?>");
 
         const init_validation = function() {
+            const unitLabels = <?= json_encode(array_map(static fn (int $unit): string => unit_label($unit), [UNIT_COUNT => UNIT_COUNT, UNIT_WEIGHT => UNIT_WEIGHT, UNIT_VOLUME => UNIT_VOLUME]), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            let packageIndex = <?= count($packages) ?>;
+
+            $('#base_unit').change(function() {
+                $('.base-unit-label').text(unitLabels[$(this).val()] || '');
+            });
+
+            $('#package_add').click(function() {
+                const row = $('#package_list .package-template').clone();
+                row.removeClass('hidden package-template');
+                row.find('input, select').each(function() {
+                    $(this).prop('disabled', false);
+                    $(this).attr('name', $(this).attr('name').replace('__index__', packageIndex));
+                });
+                packageIndex++;
+                $('#package_list').append(row);
+                row.find('input[type=text]').first().focus();
+            });
+
+            $('#package_list').on('click', '.package-remove', function() {
+                $(this).closest('.package-row').remove();
+            });
+
             $('#item_form').validate($.extend({
                 submitHandler: function(form, event) { // Event is not used as a parameter here
                     $(form).ajaxSubmit({

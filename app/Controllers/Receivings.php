@@ -8,6 +8,7 @@ use App\Libraries\Barcode_lib;
 use App\Models\Inventory;
 use App\Models\Item;
 use App\Models\Item_kit;
+use App\Models\Item_package;
 use App\Models\Receiving;
 use App\Models\Stock_location;
 use App\Models\Supplier;
@@ -25,6 +26,7 @@ class Receivings extends Secure_Controller
     private Inventory $inventory;
     private Item $item;
     private Item_kit $item_kit;
+    private Item_package $itemPackage;
     private Receiving $receiving;
     private Stock_location $stock_location;
     private Supplier $supplier;
@@ -40,6 +42,7 @@ class Receivings extends Secure_Controller
 
         $this->inventory = model(Inventory::class);
         $this->item_kit = model(Item_kit::class);
+        $this->itemPackage = model(Item_package::class);
         $this->item = model(Item::class);
         $this->receiving = model(Receiving::class);
         $this->stock_location = model(Stock_location::class);
@@ -61,6 +64,7 @@ class Receivings extends Secure_Controller
     {
         $search = $this->request->getGet('term');
         $suggestions = $this->item->get_search_suggestions($search, ['search_custom' => false, 'is_deleted' => false], true);
+        $suggestions = array_merge($suggestions, $this->itemPackage->getSearchSuggestions((string) $search));
         $suggestions = array_merge($suggestions, $this->item_kit->get_search_suggestions($search));
 
         return $this->response->setJSON($suggestions);
@@ -170,6 +174,33 @@ class Receivings extends Secure_Controller
         $discount = $this->config['default_receivings_discount'];
         $discountType = $this->config['default_receivings_discount_type'];
 
+        $postedQuantity = trim((string) $this->request->getPost('quantity'));
+        if ($postedQuantity !== '') {
+            $parsedQuantity = parse_quantity($postedQuantity);
+
+            if ($parsedQuantity === false || (float) $parsedQuantity <= 0) {
+                return $this->_reload(['error' => lang('Sales.quantity_invalid')]);
+            }
+            $quantity = ($mode == 'receive' || $mode == 'requisition') ? (float) $parsedQuantity : -(float) $parsedQuantity;
+        }
+
+        $package = $this->resolvePackage((string) $item_id_or_number_or_item_kit_or_receipt);
+
+        if ($package !== null) {
+            if (!is_valid_unit_quantity((float) $quantity, UNIT_COUNT)) {
+                $data['error'] = lang('Sales.quantity_must_be_whole');
+            } elseif (!$this->receiving_lib->add_item((string) $package['item_id'], (float) $quantity, $item_location, $discount, $discountType, packageId: (int) $package['package_id'])) {
+                $data['error'] = lang('Receivings.unable_to_add_item');
+            }
+
+            return $this->_reload($data);
+        }
+
+        $itemInfo = $this->item->get_info_by_id_or_number((string) $item_id_or_number_or_item_kit_or_receipt);
+        if (!empty($itemInfo) && !is_valid_unit_quantity((float) $quantity, $itemInfo->base_unit ?? UNIT_COUNT)) {
+            return $this->_reload(['error' => lang('Items.quantity_not_valid_for_unit')]);
+        }
+
         if ($mode == 'return' && $this->receiving->is_valid_receipt($item_id_or_number_or_item_kit_or_receipt)) {
             $this->receiving_lib->return_entire_receiving($item_id_or_number_or_item_kit_or_receipt);
         } elseif ($this->item_kit->is_valid_item_kit($item_id_or_number_or_item_kit_or_receipt)) {
@@ -179,6 +210,17 @@ class Receivings extends Secure_Controller
         }
 
         return $this->_reload($data);
+    }
+
+    private function resolvePackage(string $input): ?array
+    {
+        if (str_starts_with($input, PACKAGE_SEARCH_PREFIX)) {
+            $package = $this->itemPackage->getInfo((int) substr($input, strlen(PACKAGE_SEARCH_PREFIX)));
+
+            return $package !== null && (int) $package['deleted'] === 0 ? $package : null;
+        }
+
+        return $this->itemPackage->findByBarcode($input);
     }
 
     /**
@@ -196,20 +238,26 @@ class Receivings extends Secure_Controller
             'discount' => 'trim|permit_empty|decimal_locale',
         ];
 
-        $price = parse_decimals($this->request->getPost('price'));
+        $price = parse_currency($this->request->getPost('price'));
         $quantity = parse_quantity($this->request->getPost('quantity'));
         $rawReceivingQuantity = parse_quantity($this->request->getPost('receiving_quantity'));
 
         $description = $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $serialNumber = $this->request->getPost('serialnumber', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? '';
         $discountType = $this->request->getPost('discount_type', FILTER_SANITIZE_NUMBER_INT);
-        $discount = $discountType
-            ? parse_quantity(filter_var($this->request->getPost('discount'), FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION))
-            : parse_decimals(filter_var($this->request->getPost('discount'), FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION));
+        $discount = parse_discount($this->request->getPost('discount'), $discountType);
 
         $receivingQuantity = filter_var($rawReceivingQuantity, FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION);
 
-        if ($this->validate($validationRule)) {
+        $cartLine = $this->receiving_lib->get_cart()[$itemId] ?? null;
+        $lineUnit = $cartLine === null || !empty($cartLine['package_id']) ? UNIT_COUNT : ($cartLine['base_unit'] ?? UNIT_COUNT);
+
+        if ($cartLine !== null && $quantity !== false && !is_valid_unit_quantity((float) $quantity, $lineUnit)) {
+            $data['error'] = lang('Items.quantity_not_valid_for_unit');
+        } elseif ($this->validate($validationRule)) {
+            if (!empty($cartLine['package_id'])) {
+                $receivingQuantity = 1;
+            }
             $this->receiving_lib->edit_item($itemId, $description, $serialNumber, $quantity, $discount, $discountType, $price, $receivingQuantity);
         } else {
             $data['error'] = lang('Receivings.error_editing_item');
@@ -333,7 +381,7 @@ class Receivings extends Secure_Controller
         $data['show_stock_locations'] = $this->stock_location->showLocations('receivings');
         $data['stock_location'] = $this->receiving_lib->get_stock_source();
         if ($this->request->getPost('amount_tendered') != null) {
-            $data['amount_tendered'] = parse_decimals($this->request->getPost('amount_tendered'));
+            $data['amount_tendered'] = parse_currency($this->request->getPost('amount_tendered'));
             $data['amount_change'] = to_currency($data['amount_tendered'] - $data['total']);
         }
 

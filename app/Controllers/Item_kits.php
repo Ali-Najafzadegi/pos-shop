@@ -149,7 +149,7 @@ class Item_kits extends Secure_Controller
             'name'              => $this->request->getPost('name'),
             'item_kit_number'   => $this->request->getPost('item_kit_number'),
             'item_id'           => $this->request->getPost('kit_item_id'),
-            'kit_discount'      => parse_decimals($this->request->getPost('kit_discount')),
+            'kit_discount'      => parse_discount($this->request->getPost('kit_discount'), $this->request->getPost('kit_discount_type')),
             'kit_discount_type' => $this->request->getPost('kit_discount_type') === null ? PERCENT : intval($this->request->getPost('kit_discount_type')),
             'price_option'      => $this->request->getPost('price_option') === null ? PRICE_ALL : intval($this->request->getPost('price_option')),
             'print_option'      => $this->request->getPost('print_option') === null ? PRINT_ALL : intval($this->request->getPost('print_option')),

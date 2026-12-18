@@ -8,6 +8,8 @@ use App\Models\Attribute;
 use App\Models\Inventory;
 use App\Models\Item;
 use App\Models\Item_kit;
+use App\Models\Item_package;
+use App\Models\Item_package_quantity;
 use App\Models\Item_quantity;
 use App\Models\Item_taxes;
 use App\Models\Stock_location;
@@ -37,6 +39,8 @@ class Items extends Secure_Controller
     private Inventory $inventory;
     private Item $item;
     private Item_kit $item_kit;
+    private Item_package $itemPackage;
+    private Item_package_quantity $itemPackageQuantity;
     private Item_quantity $item_quantity;
     private Item_taxes $item_taxes;
     private Stock_location $stock_location;
@@ -62,6 +66,8 @@ class Items extends Secure_Controller
         $this->inventory = model(Inventory::class);
         $this->item = model(Item::class);
         $this->item_kit = model(Item_kit::class);
+        $this->itemPackage = model(Item_package::class);
+        $this->itemPackageQuantity = model(Item_package_quantity::class);
         $this->item_quantity = model(Item_quantity::class);
         $this->item_taxes = model(Item_taxes::class);
         $this->stock_location = model(Stock_location::class);
@@ -196,6 +202,7 @@ class Items extends Secure_Controller
     private function buildSearchRows(array $itemResults, array $definitionNamesWithTypes): array
     {
         $taxPercentsByItemId = $this->buildTaxPercentsByItem($itemResults);
+        $this->attachPackageStock($itemResults);
         $dataRows = [];
 
         foreach ($itemResults as $item) {
@@ -207,6 +214,38 @@ class Items extends Secure_Controller
         }
 
         return $dataRows;
+    }
+
+    /**
+     * Adds the sealed packages of the shown stock location (all locations when none is
+     * selected) to each item, for the stock column.
+     */
+    private function attachPackageStock(array $items): void
+    {
+        $packagesByItem = $this->itemPackage->getByItems(array_map(static fn (object $item): int => (int) $item->item_id, $items));
+
+        if (empty($packagesByItem)) {
+            return;
+        }
+
+        $locationId = (int) $this->item_lib->get_item_location();
+        $packageIds = [];
+        foreach ($packagesByItem as $packages) {
+            $packageIds = array_merge($packageIds, array_keys($packages));
+        }
+        $quantities = $this->itemPackageQuantity->getQuantitiesAllLocations($packageIds);
+
+        foreach ($items as $item) {
+            $sealed = [];
+
+            foreach ($packagesByItem[(int) $item->item_id] ?? [] as $packageId => $package) {
+                $byLocation = $quantities[$packageId] ?? [];
+                $count = $locationId > 0 ? ($byLocation[$locationId] ?? 0.0) : array_sum($byLocation);
+                $sealed[] = ['name' => $package['name'], 'count' => $count, 'content_qty' => (float) $package['content_qty']];
+            }
+
+            $item->sealed_packages = $sealed;
+        }
     }
 
     /**
@@ -378,6 +417,7 @@ class Items extends Secure_Controller
 
         $definitionNames = $this->attribute->getDefinitionsByFlags(Attribute::SHOW_IN_ITEMS, true);
         $taxPercentsByItemId = $this->buildTaxPercentsByItem($itemResults);
+        $this->attachPackageStock($itemResults);
 
         $result = [];
 
@@ -511,6 +551,10 @@ class Items extends Secure_Controller
             $data['stock_locations'] = $location_array;
         }
 
+        $data['packages'] = $item_id === NEW_ENTRY ? [] : array_values($this->itemPackage->getByItem($item_id));
+        $data['package_quantities'] = $this->itemPackageQuantity->getQuantitiesAllLocations(array_column($data['packages'], 'package_id'));
+        $data['base_unit'] = normalize_base_unit($item_info->base_unit ?? UNIT_COUNT);
+
         $data['selected_low_sell_item_id'] = $item_info->low_sell_item_id;
 
         if ($item_id !== NEW_ENTRY && $item_info->item_id !== $item_info->low_sell_item_id) {
@@ -624,6 +668,19 @@ class Items extends Secure_Controller
             $employee = $this->employee->getInfo($row['trans_user']);
             $employeeNames[] = $employee->first_name . ' ' . $employee->last_name;
         }
+
+        // Package movements are counted in packages, loose ones in the item's base unit
+        $baseUnit = normalize_base_unit($this->item->getInfo($itemId)->base_unit ?? UNIT_COUNT);
+        $packages = $this->itemPackage->getByItem($itemId, true);
+
+        foreach ($inventoryData as &$row) {
+            $packageId = $row['package_id'] !== null ? (int) $row['package_id'] : null;
+            $row['trans_date'] = to_datetime(strtotime($row['trans_date']));
+            $row['quantity_label'] = $packageId !== null
+                ? format_unit_quantity($row['trans_inventory'], UNIT_COUNT) . ' × ' . ($packages[$packageId]['name'] ?? lang('Sales.package_unit'))
+                : format_unit_quantity_with_label($row['trans_inventory'], $baseUnit);
+        }
+        unset($row);
 
         return ['inventory_data' => $inventoryData, 'employee_names' => $employeeNames];
     }
@@ -852,8 +909,8 @@ class Items extends Secure_Controller
 
         $defaultPackName = lang('Items.default_pack_name');
 
-        $costPrice = parse_decimals($this->request->getPost('cost_price'));
-        $unitPrice = parse_decimals($this->request->getPost('unit_price'));
+        $costPrice = parse_currency($this->request->getPost('cost_price'));
+        $unitPrice = parse_currency($this->request->getPost('unit_price'));
         $reorderLevel = parse_quantity($this->request->getPost('reorder_level'));
         $quantityPerPack = parse_quantity($this->request->getPost('qty_per_pack') ?? '');
 
@@ -876,8 +933,15 @@ class Items extends Secure_Controller
             'pack_name'             => $this->request->getPost('pack_name') == null ? $defaultPackName : $this->request->getPost('pack_name'),
             'low_sell_item_id'      => $this->request->getPost('low_sell_item_id') === null ? $itemId : intval($this->request->getPost('low_sell_item_id')),
             'deleted'               => $this->request->getPost('is_deleted') != null,
-            'hsn_code'              => $this->request->getPost('hsn_code') === null ? '' : $this->request->getPost('hsn_code')
+            'hsn_code'              => $this->request->getPost('hsn_code') === null ? '' : $this->request->getPost('hsn_code'),
+            'base_unit'             => normalize_base_unit($this->request->getPost('base_unit')),
         ];
+
+        $packageRows = $this->collectPackageRows($itemId, (int) $itemData['base_unit']);
+
+        if (is_string($packageRows)) {
+            return $this->response->setJSON(['success' => false, 'message' => $packageRows, 'id' => $itemId]);
+        }
 
         if ($itemData['item_type'] == ITEM_TEMP) {
             $itemData['stock_type'] = HAS_NO_STOCK;
@@ -963,6 +1027,11 @@ class Items extends Secure_Controller
                         $quantityError = lang('Items.quantity_number');
                         break;
                     }
+
+                    if (!is_valid_unit_quantity($updatedQuantity, $itemData['base_unit'])) {
+                        $quantityError = lang('Items.quantity_not_valid_for_unit');
+                        break;
+                    }
                 }
 
                 $locationDetail = [
@@ -995,6 +1064,7 @@ class Items extends Secure_Controller
                 return $this->response->setJSON(['success' => false, 'message' => $quantityError, 'id' => $itemId]);
             }
 
+            $success = $success && $this->saveItemPackages($itemId, $packageRows, (int) $employeeId, $newItem);
             $success = $success && $this->saveItemAttributes($itemId);
         }
 
@@ -1017,6 +1087,140 @@ class Items extends Secure_Controller
 
             return $this->response->setJSON(['success' => false, 'message' => $message, 'id' => $itemId ?? NEW_ENTRY]);
         }
+    }
+
+    /**
+     * Reads and validates the package rows of the item form.
+     *
+     * @return array<int, array>|string rows, or an error message
+     */
+    private function collectPackageRows(int $itemId, int $baseUnit): array|string
+    {
+        $posted = $this->request->getPost('packages');
+        $rows = [];
+        $barcodes = [];
+        $locations = $this->stock_location->getUndeletedAll()->getResultArray();
+
+        if (!is_array($posted)) {
+            return [];
+        }
+
+        foreach ($posted as $packageRow) {
+            if (!is_array($packageRow)) {
+                continue;
+            }
+
+            $name = trim(strip_tags((string) ($packageRow['name'] ?? '')));
+            $content = parse_quantity((string) ($packageRow['content_qty'] ?? ''));
+
+            if ($name === '' && ($content === '' || $content === false)) {
+                continue;
+            }
+
+            if ($name === '' || mb_strlen($name) > 100) {
+                return lang('Items.package_name_required');
+            }
+
+            if ($content === false || (float) $content <= 0 || !is_valid_unit_quantity($content, $baseUnit)) {
+                return lang('Items.package_content_invalid', ['package' => $name]);
+            }
+
+            $barcode = trim((string) ($packageRow['barcode'] ?? ''));
+
+            if ($barcode !== '') {
+                if (isset($barcodes[$barcode]) || $this->itemPackage->barcodeTakenByOther($barcode, $itemId)
+                    || $this->item->item_number_exists($barcode)) {
+                    return lang('Items.package_barcode_duplicate', ['barcode' => $barcode]);
+                }
+                $barcodes[$barcode] = true;
+            }
+
+            $rawPrice = trim((string) ($packageRow['unit_price'] ?? ''));
+            $unitPrice = $rawPrice === '' ? null : parse_currency($rawPrice);
+            $rawCost = trim((string) ($packageRow['cost_price'] ?? ''));
+            $costPrice = $rawCost === '' ? 0.0 : parse_currency($rawCost);
+
+            if ($unitPrice === false || $costPrice === false || (float) $unitPrice < 0 || (float) $costPrice < 0) {
+                return lang('Items.package_price_invalid', ['package' => $name]);
+            }
+
+            $sealed = [];
+            foreach ($locations as $location) {
+                $rawSealed = $packageRow['sealed_' . $location['location_id']] ?? null;
+
+                if ($rawSealed === null) {
+                    continue;
+                }
+
+                $count = trim((string) $rawSealed) === '' ? 0.0 : parse_quantity((string) $rawSealed);
+
+                if ($count === false || (float) $count < 0 || !is_valid_unit_quantity($count, UNIT_COUNT)) {
+                    return lang('Items.package_sealed_invalid', ['package' => $name]);
+                }
+                $sealed[(int) $location['location_id']] = (float) $count;
+            }
+
+            $rows[] = [
+                'package_id'  => (int) ($packageRow['package_id'] ?? NEW_ENTRY) ?: NEW_ENTRY,
+                'name'        => $name,
+                'kind'        => (int) ($packageRow['kind'] ?? PACKAGE_KIND_PACK) === PACKAGE_KIND_CARTON ? PACKAGE_KIND_CARTON : PACKAGE_KIND_PACK,
+                'content_qty' => number_format((float) $content, 3, '.', ''),
+                'barcode'     => $barcode,
+                'unit_price'  => $unitPrice === null ? null : number_format((float) $unitPrice, 2, '.', ''),
+                'cost_price'  => number_format((float) $costPrice, 2, '.', ''),
+                'sealed'      => $sealed,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Saves the package sizes and, where changed, their sealed stock (as an inventory event).
+     */
+    private function saveItemPackages(int $itemId, array $rows, int $employeeId, bool $newItem): bool
+    {
+        $packageIds = $this->itemPackage->saveForItem($itemId, $rows);
+
+        if ($packageIds === false) {
+            return false;
+        }
+
+        $current = $this->itemPackageQuantity->getQuantitiesAllLocations(array_values($packageIds));
+
+        foreach (array_values($rows) as $index => $row) {
+            $packageId = $packageIds[$index];
+
+            foreach ($row['sealed'] as $locationId => $count) {
+                $before = $current[$packageId][$locationId] ?? 0.0;
+
+                if (round($count - $before, 3) == 0.0 && !$newItem) {
+                    continue;
+                }
+
+                if (!$this->itemPackageQuantity->setQuantity($packageId, $locationId, $count)) {
+                    return false;
+                }
+
+                if (round($count - $before, 3) != 0.0) {
+                    $saved = $this->inventory->insert([
+                        'trans_date'      => date('Y-m-d H:i:s'),
+                        'trans_items'     => $itemId,
+                        'trans_user'      => $employeeId,
+                        'trans_location'  => $locationId,
+                        'trans_comment'   => lang('Items.manually_editing_of_quantity'),
+                        'trans_inventory' => $count - $before,
+                        'package_id'      => $packageId,
+                    ], false);
+
+                    if ($saved === false) {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
     }
 
     /**

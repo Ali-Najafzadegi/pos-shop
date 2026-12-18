@@ -66,6 +66,13 @@ if (isset($success)) {
 helper('url');
 ?>
 
+<?php if ($scale_settings['enabled']) { ?>
+    <script type="text/javascript">
+        window.OSPOS_SCALE = <?= json_encode($scale_settings, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+    </script>
+    <script type="text/javascript" src="<?= esc(base_url('js/scale.js') . '?v=' . rawurlencode(config('App')->application_version ?? ''), 'attr') ?>"></script>
+<?php } ?>
+
 <div id="register_wrapper">
 
     <!-- Top register controls -->
@@ -130,6 +137,16 @@ helper('url');
                     <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => ++$tabindex]) ?>
                     <span class="ui-helper-hidden-accessible" role="status"></span>
                 </li>
+                <li class="pull-left">
+                    <div class="input-group input-group-sm next-quantity">
+                        <?= form_input(['name' => 'quantity', 'id' => 'next_quantity', 'class' => 'form-control input-sm', 'size' => '6', 'placeholder' => lang('Sales.next_quantity'), 'title' => lang('Sales.next_quantity_tooltip'), 'autocomplete' => 'off']) ?>
+                        <?php if ($scale_settings['enabled']) { ?>
+                            <span class="input-group-btn">
+                                <button type="button" class="btn btn-default scale-read" data-target="#next_quantity" title="<?= esc(lang('Sales.scale_read'), 'attr') ?>"><span class="glyphicon glyphicon-scale"></span></button>
+                            </span>
+                        <?php } ?>
+                    </div>
+                </li>
                 <li class="pull-right">
                     <button id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-new="<?= lang('Common.new') ?>" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "items/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new_item") ?>">
                         <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang(ucfirst($controller_name) . ".new_item") ?>
@@ -140,6 +157,57 @@ helper('url');
     <?= form_close() ?>
 
 
+    <?php foreach ($package_opening_status as $opening) {
+        $unit = unit_label($opening['base_unit']);
+        if ($opening['shortage'] > 0 && $opening['can_open']) { ?>
+            <div class="alert alert-warning package-opening">
+                <?= form_open("$controller_name/openPackage", ['class' => 'form-inline']) ?>
+                    <strong><?= esc($opening['name']) ?>:</strong>
+                    <?= esc(lang('Sales.package_open_prompt', [
+                        'open'     => format_unit_quantity(max(0, $opening['open']), $opening['base_unit']),
+                        'shortage' => format_unit_quantity($opening['shortage'], $opening['base_unit']),
+                        'unit'     => $unit,
+                    ])) ?>
+                    <?php
+                    $suggested = array_key_first($opening['suggestion']);
+                    $options = [];
+                    foreach ($opening['packages'] as $packageId => $package) {
+                        if ($opening['available'][$packageId] > 0) {
+                            $options[$packageId] = lang('Sales.package_open_option', [
+                                'package'   => $package['name'],
+                                'content'   => format_unit_quantity($package['content_qty'], $opening['base_unit']),
+                                'unit'      => $unit,
+                                'available' => format_unit_quantity($opening['available'][$packageId], UNIT_COUNT),
+                            ]);
+                        }
+                    }
+                    ?>
+                    <?= form_hidden('item_id', (string) $opening['item_id']) ?>
+                    <?= form_hidden('location_id', (string) $opening['location_id']) ?>
+                    <?= form_dropdown('package_id', $options, (string) $suggested, ['class' => 'form-control input-sm']) ?>
+                    <?= form_input(['name' => 'count', 'class' => 'form-control input-sm', 'size' => '3', 'value' => (string) ($opening['suggestion'][$suggested] ?? 1)]) ?>
+                    <button type="submit" class="btn btn-warning btn-sm"><?= lang('Sales.package_open') ?></button>
+                <?= form_close() ?>
+            </div>
+        <?php }
+        foreach ($opening['chosen'] as $packageId => $count) { ?>
+            <div class="alert alert-info package-opening">
+                <?= form_open("$controller_name/openPackage", ['class' => 'form-inline']) ?>
+                    <?= esc(lang('Sales.package_will_open', [
+                        'count'   => format_unit_quantity($count, UNIT_COUNT),
+                        'package' => $opening['packages'][$packageId]['name'],
+                        'item'    => $opening['name'],
+                    ])) ?>
+                    <?= form_hidden('item_id', (string) $opening['item_id']) ?>
+                    <?= form_hidden('location_id', (string) $opening['location_id']) ?>
+                    <?= form_hidden('package_id', (string) $packageId) ?>
+                    <?= form_hidden('count', '0') ?>
+                    <button type="submit" class="btn btn-default btn-xs"><?= lang('Sales.package_open_cancel') ?></button>
+                <?= form_close() ?>
+            </div>
+        <?php }
+    } ?>
+
     <!-- Sale Items List -->
 
     <table class="sales_table_100" id="register">
@@ -147,9 +215,9 @@ helper('url');
             <tr>
                 <th style="width: 5%;"><?= lang('Common.delete') ?></th>
                 <th style="width: 15%;"><?= lang(ucfirst($controller_name) . '.item_number') ?></th>
-                <th style="width: 30%;"><?= lang(ucfirst($controller_name) . '.item_name') ?></th>
+                <th style="width: 25%;"><?= lang(ucfirst($controller_name) . '.item_name') ?></th>
                 <th style="width: 10%;"><?= lang(ucfirst($controller_name) . '.price') ?></th>
-                <th style="width: 10%;"><?= lang(ucfirst($controller_name) . '.quantity') ?></th>
+                <th style="width: 15%;"><?= lang(ucfirst($controller_name) . '.quantity') ?></th>
                 <th style="width: 15%;"><?= lang(ucfirst($controller_name) . '.discount') ?></th>
                 <th style="width: 10%;"><?= lang(ucfirst($controller_name) . '.total') ?></th>
                 <th style="width: 5%;"><?= lang(ucfirst($controller_name) . '.update') ?></th>
@@ -186,7 +254,10 @@ helper('url');
                                 <td style="text-align: center;">
                                     <?= esc($item['name']) . ' ' . esc(implode(' ', [$item['attribute_values'], $item['attribute_dtvalues']])) ?>
                                     <br>
-                                    <?php if ($item['stock_type'] == '0'): echo '[' . lang('Sales.stock_in_location', [to_quantity_decimals($item['in_stock']), esc($item['stock_name'])]) . ']';
+                                    <?php if ($item['stock_type'] == '0' && !empty($item['package_id'])):
+                                        echo '[' . esc(lang('Sales.package_in_stock', ['count' => format_unit_quantity($item['in_stock'], UNIT_COUNT), 'location' => $item['stock_name']])) . ']';
+                                    elseif ($item['stock_type'] == '0'):
+                                        echo '[' . esc(lang('Sales.stock_in_location', [format_unit_quantity_with_label($item['in_stock'], $item['base_unit'] ?? UNIT_COUNT), $item['stock_name']])) . ']';
                                     endif; ?>
                                 </td>
                             <?php } ?>
@@ -204,12 +275,22 @@ helper('url');
 
                             <td>
                                 <?php
+                                $lineUnit = !empty($item['package_id']) ? UNIT_COUNT : ($item['base_unit'] ?? UNIT_COUNT);
+                                $lineUnitLabel = !empty($item['package_id']) ? lang('Sales.package_unit') : unit_label($lineUnit);
                                 if ($item['is_serialized']) {
-                                    echo to_quantity_decimals($item['quantity']);
+                                    echo format_unit_quantity($item['quantity'], $lineUnit);
                                     echo form_hidden('quantity', $item['quantity']);
-                                } else {
-                                    echo form_input(['name' => 'quantity', 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
-                                }
+                                } else { ?>
+                                    <div class="input-group input-group-sm">
+                                        <?= form_input(['name' => 'quantity', 'id' => "quantity_$line", 'class' => 'form-control input-sm', 'style' => 'min-width: 5em;', 'value' => format_unit_quantity($item['quantity'], $lineUnit), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']) ?>
+                                        <span class="input-group-addon"><?= esc($lineUnitLabel) ?></span>
+                                        <?php if ($scale_settings['enabled'] && $lineUnit !== UNIT_COUNT) { ?>
+                                            <span class="input-group-btn">
+                                                <button type="button" class="btn btn-default scale-read" data-target="#quantity_<?= $line ?>" data-submit="#cart_<?= $line ?>" title="<?= esc(lang('Sales.scale_read'), 'attr') ?>"><span class="glyphicon glyphicon-scale"></span></button>
+                                            </span>
+                                        <?php } ?>
+                                    </div>
+                                <?php }
                                 ?>
                             </td>
 
@@ -703,6 +784,13 @@ helper('url');
         $('#item').keypress(function(e) {
             if (e.which == 13) {
                 $('#add_item_form').submit();
+                return false;
+            }
+        });
+
+        $('#next_quantity').keypress(function(e) {
+            if (e.which == 13) {
+                $('#item').focus();
                 return false;
             }
         });

@@ -716,7 +716,7 @@ class Reports extends Secure_Controller
             $labels[] = $row['category_name'];
             $series[] = [
                 'meta'  => $row['category_name'] . ' ' . round($row['total_amount'] / $summary['expenses_total_amount'] * 100, 2) . '%',
-                'value' => $row['total_amount']
+                'value' => money_for_display($row['total_amount'])
             ];
         }
 
@@ -755,7 +755,7 @@ class Reports extends Secure_Controller
         foreach ($report_data as $row) {
             $date = to_date(strtotime($row['sale_date']));
             $labels[] = $date;
-            $series[] = ['meta' => $date, 'value' => $row['total']];
+            $series[] = ['meta' => $date, 'value' => money_for_display($row['total'])];
         }
 
         $data = [
@@ -796,7 +796,7 @@ class Reports extends Secure_Controller
 
         foreach ($report_data as $row) {
             $labels[] = $row['name'];
-            $series[] = $row['total'];
+            $series[] = money_for_display($row['total']);
         }
 
         $data = [
@@ -835,7 +835,7 @@ class Reports extends Secure_Controller
         $series = [];
         foreach ($report_data as $row) {
             $labels[] = $row['category'];
-            $series[] = ['meta' => $row['category'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => $row['total']];
+            $series[] = ['meta' => $row['category'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => money_for_display($row['total'])];
         }
 
         $data = [
@@ -874,7 +874,7 @@ class Reports extends Secure_Controller
 
         foreach ($report_data as $row) {
             $labels[] = $row['supplier'];
-            $series[] = ['meta' => $row['supplier'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => $row['total']];
+            $series[] = ['meta' => $row['supplier'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => money_for_display($row['total'])];
         }
 
         $data = [
@@ -912,7 +912,7 @@ class Reports extends Secure_Controller
 
         foreach ($report_data as $row) {
             $labels[] = $row['employee'];
-            $series[] = ['meta' => $row['employee'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => $row['total']];
+            $series[] = ['meta' => $row['employee'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => money_for_display($row['total'])];
         }
 
         $data = [
@@ -950,7 +950,7 @@ class Reports extends Secure_Controller
 
         foreach ($report_data as $row) {
             $labels[] = $row['percent'];
-            $series[] = ['meta' => $row['percent'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => $row['total']];
+            $series[] = ['meta' => $row['percent'] . ' ' . round($row['total'] / $summary['total'] * 100, 2) . '%', 'value' => money_for_display($row['total'])];
         }
 
         $data = [
@@ -988,7 +988,7 @@ class Reports extends Secure_Controller
 
         foreach ($report_data as $row) {
             $labels[] = $row['jurisdiction_name'];
-            $series[] = ['meta' => $row['tax_rate'] . '%', 'value' => $row['tax']];
+            $series[] = ['meta' => $row['tax_rate'] . '%', 'value' => money_for_display($row['tax'])];
         }
 
         $data = [
@@ -1026,7 +1026,7 @@ class Reports extends Secure_Controller
 
         foreach ($report_data as $row) {
             $labels[] = $row['customer'];
-            $series[] = $row['total'];
+            $series[] = money_for_display($row['total']);
         }
 
         $data = [
@@ -1113,7 +1113,7 @@ class Reports extends Secure_Controller
         foreach ($report_data as $row) {
             if ($row['trans_group'] == lang('Reports.trans_payments') && !empty($row['trans_amount'])) {
                 $labels[] = $row['trans_type'];
-                $series[] = ['meta' => $row['trans_type'] . ' ' . round($row['trans_amount'] / $summary['total'] * 100, 2) . '%', 'value' => $row['trans_amount']];
+                $series[] = ['meta' => $row['trans_type'] . ' ' . round($row['trans_amount'] / $summary['total'] * 100, 2) . '%', 'value' => money_for_display($row['trans_amount'])];
             }
         }
 

@@ -62,6 +62,21 @@
             </div>
 
             <div class="form-group form-group-sm">
+                <?= form_label(lang('Config.money_display_unit'), 'money_display_factor', ['class' => 'control-label col-xs-3 col-sm-2']) ?>
+                <div class="col-xs-9 col-sm-3 col-md-2">
+                    <?= form_dropdown(
+                        'money_display_factor',
+                        ['1' => lang('Config.money_display_rial'), '10' => lang('Config.money_display_toman')],
+                        (string) money_display_factor(),
+                        ['id' => 'money_display_factor', 'class' => 'form-control input-sm']
+                    ) ?>
+                </div>
+                <div class="col-xs-1">
+                    <span class="glyphicon glyphicon-info-sign" data-toggle="tooltip" data-placement="right" title="<?= esc(lang('Config.money_display_unit_tooltip'), 'attr') ?>"></span>
+                </div>
+            </div>
+
+            <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.currency_code'), 'currency_code', ['class' => 'control-label col-xs-3 col-sm-2']) ?>
                 <div class="col-xs-9 col-sm-3 col-md-2">
                     <?= form_input([
@@ -406,7 +421,7 @@
         });
 
         // Language, calendar, digits and date formats change the whole interface: reload after saving them
-        const display_fields = '#calendar, #persian_digits, select[name="language"], select[name="dateformat"], select[name="timeformat"]';
+        const display_fields = '#calendar, #persian_digits, #money_display_factor, select[name="language"], select[name="dateformat"], select[name="timeformat"]';
         const initial_display = $(display_fields).serialize();
 
         $('#locale_config_form').validate($.extend({}, form_support.handler, {

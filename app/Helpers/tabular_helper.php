@@ -492,7 +492,7 @@ function getItemDataRow(object $item, array $definitionNames, array $taxPercents
         'company_name'  => $item->company_name,
         'cost_price'    => to_currency($item->cost_price),
         'unit_price'    => to_currency($item->unit_price),
-        'quantity'      => to_quantity_decimals($item->quantity),
+        'quantity'      => item_stock_summary($item),
         'tax_percents'  => !$taxPercents ? '-' : $taxPercents,
         'item_pic'      => $image
     ];

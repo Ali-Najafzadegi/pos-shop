@@ -517,7 +517,8 @@ class Sale extends Model
         int     $saleType,
         ?array  $payments,
         ?int    $dinnerTableId,
-        ?array  &$salesTaxes
+        ?array  &$salesTaxes,
+        array   $packageOpenings = []
     ): int {
         $config = config(OSPOS::class)->settings;
         $attribute = model(Attribute::class);
@@ -526,6 +527,8 @@ class Sale extends Model
         $item = model(Item::class);
 
         $itemQuantity = model(Item_quantity::class);
+        $packageQuantity = model(Item_package_quantity::class);
+        $packageOpening = model(Sale_package_opening::class);
 
         if (count($items) == 0) {
             return -1;
@@ -614,6 +617,22 @@ class Sale extends Model
 
         $customer = $customer->getInfo($customerId);
 
+        if (!$packageOpening->saveForSale($saleId, $packageOpenings)) {
+            $this->db->transRollback();
+
+            return -1;
+        }
+
+        if ($saleStatus == COMPLETED) {
+            $openingResult = $this->applyPackageOpenings($saleId, $employeeId, $packageOpenings, $items);
+
+            if ($openingResult !== true) {
+                $this->db->transRollback();
+
+                return $openingResult;
+            }
+        }
+
         foreach ($items as $line => $itemData) {
             $curItemInfo = $item->getInfo($itemData['item_id']);
 
@@ -633,13 +652,40 @@ class Sale extends Model
                 'item_cost_price'    => $itemData['cost_price'],
                 'item_unit_price'    => $itemData['price'],
                 'item_location'      => $itemData['item_location'],
-                'print_option'       => $itemData['print_option']
+                'print_option'       => $itemData['print_option'],
+                'package_id'         => !empty($itemData['package_id']) ? (int) $itemData['package_id'] : null,
             ];
 
             $builder = $this->db->table('sales_items');
             $builder->insert($salesItemsData);
 
-            if ($curItemInfo->stock_type == HAS_STOCK && $saleStatus == COMPLETED) {
+            if (!empty($itemData['package_id']) && $curItemInfo->stock_type == HAS_STOCK && $saleStatus == COMPLETED) {
+                // Sealed packages are sold whole and never opened by this line
+                if (!$packageQuantity->changeQuantity(
+                    (int) $itemData['package_id'],
+                    (int) $itemData['item_location'],
+                    -(float) $itemData['quantity'],
+                    (float) $itemData['quantity'] > 0
+                )) {
+                    $this->db->transRollback();
+
+                    return INSUFFICIENT_STOCK;
+                }
+
+                if ($itemData['quantity'] < 0) {
+                    $item->undelete($itemData['item_id']);
+                }
+
+                $inventory->insert([
+                    'trans_date'      => date('Y-m-d H:i:s'),
+                    'trans_items'     => $itemData['item_id'],
+                    'trans_user'      => $employeeId,
+                    'trans_location'  => $itemData['item_location'],
+                    'trans_comment'   => 'POS ' . $saleId,
+                    'trans_inventory' => -$itemData['quantity'],
+                    'package_id'      => (int) $itemData['package_id'],
+                ], false);
+            } elseif ($curItemInfo->stock_type == HAS_STOCK && $saleStatus == COMPLETED) {
                 // Update stock quantity if item type is a standard stock item and the sale is a standard sale
                 if (! $itemQuantity->changeQuantity(
                     $itemData['item_id'],
@@ -690,6 +736,93 @@ class Sale extends Model
         $this->db->transComplete();
 
         return $this->db->transStatus() ? $saleId : -1;
+    }
+
+    /**
+     * Opens the sealed packages chosen by the seller into loose stock, then checks that
+     * every loose line is covered whenever sealed packages are left that could have
+     * been opened instead.
+     *
+     * @param array<int, array{item_id: int, package_id: int, location_id: int, quantity: float, content_qty: float}> $openings
+     */
+    private function applyPackageOpenings(int $saleId, int $employeeId, array $openings, array $items): true|int
+    {
+        $inventory = model('Inventory');
+        $itemQuantity = model(Item_quantity::class);
+        $packageQuantity = model(Item_package_quantity::class);
+        $itemPackage = model(Item_package::class);
+        $comment = lang('Items.package_opened_comment', ['sale' => 'POS ' . $saleId]);
+
+        foreach ($openings as $opening) {
+            $count = (float) $opening['quantity'];
+            $content = round($count * (float) $opening['content_qty'], 3);
+
+            if (!$packageQuantity->changeQuantity((int) $opening['package_id'], (int) $opening['location_id'], -$count, true)) {
+                return INSUFFICIENT_STOCK;
+            }
+
+            if (!$itemQuantity->changeQuantity((int) $opening['item_id'], (int) $opening['location_id'], $content)) {
+                return -1;
+            }
+
+            $date = date('Y-m-d H:i:s');
+            $inventory->insert([
+                'trans_date'      => $date,
+                'trans_items'     => $opening['item_id'],
+                'trans_user'      => $employeeId,
+                'trans_location'  => $opening['location_id'],
+                'trans_comment'   => $comment,
+                'trans_inventory' => -$count,
+                'package_id'      => (int) $opening['package_id'],
+            ], false);
+            $inventory->insert([
+                'trans_date'      => $date,
+                'trans_items'     => $opening['item_id'],
+                'trans_user'      => $employeeId,
+                'trans_location'  => $opening['location_id'],
+                'trans_comment'   => $comment,
+                'trans_inventory' => $content,
+            ], false);
+        }
+
+        $needed = [];
+        foreach ($items as $itemData) {
+            if (empty($itemData['package_id']) && (float) $itemData['quantity'] > 0) {
+                $key = (int) $itemData['item_id'] . ':' . (int) $itemData['item_location'];
+                $needed[$key] = ($needed[$key] ?? 0) + (float) $itemData['quantity'];
+            }
+        }
+
+        foreach ($needed as $key => $quantity) {
+            [$itemId, $locationId] = array_map('intval', explode(':', $key));
+            $packages = $itemPackage->getByItem($itemId);
+
+            if (empty($packages)) {
+                continue;
+            }
+
+            $packageQuantity->lockForUpdate(array_keys($packages), $locationId);
+            $open = (float) $itemQuantity->get_item_quantity($itemId, $locationId)->quantity;
+
+            if (round($quantity - $open, 3) <= 0) {
+                continue;
+            }
+
+            foreach ($packageQuantity->getQuantities(array_keys($packages), $locationId) as $packageId => $sealed) {
+                $soldWhole = 0.0;
+                foreach ($items as $itemData) {
+                    if ((int) ($itemData['package_id'] ?? 0) === $packageId && (int) $itemData['item_location'] === $locationId) {
+                        $soldWhole += max(0.0, (float) $itemData['quantity']);
+                    }
+                }
+
+                if ($sealed - $soldWhole > 0) {
+                    return PACKAGE_OPENING_REQUIRED;
+                }
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -862,15 +995,20 @@ class Sale extends Model
                         'trans_date'      => date('Y-m-d H:i:s'),
                         'trans_items'     => $item_data['item_id'],
                         'trans_user'      => $employee_id,
-                        'trans_comment'   => 'Deleting sale ' . $saleId,
+                        'trans_comment'   => lang('Sales.inventory_void_comment', ['sale' => 'POS ' . $saleId]),
                         'trans_location'  => $item_data['item_location'],
-                        'trans_inventory' => $item_data['quantity_purchased']
+                        'trans_inventory' => $item_data['quantity_purchased'],
+                        'package_id'      => $item_data['package_id'] !== null ? (int) $item_data['package_id'] : null,
                     ];
                     // Update inventory
                     $inventory->insert($inv_data, false);
 
-                    // Update quantities
-                    $item_quantity->changeQuantity($item_data['item_id'], $item_data['item_location'], $item_data['quantity_purchased']);
+                    // Sealed packages go back to sealed stock; opened packages stay opened
+                    if ($item_data['package_id'] !== null) {
+                        model(Item_package_quantity::class)->changeQuantity((int) $item_data['package_id'], (int) $item_data['item_location'], (float) $item_data['quantity_purchased']);
+                    } else {
+                        $item_quantity->changeQuantity($item_data['item_id'], $item_data['item_location'], $item_data['quantity_purchased']);
+                    }
                 }
             }
         }
@@ -916,6 +1054,7 @@ class Sale extends Model
             discount_type,
             item_location,
             print_option,
+            sales_items.package_id,
             ' . $item->get_item_name('name') . ',
             category,
             item_type,
@@ -1392,6 +1531,8 @@ class Sale extends Model
 
         $builder = $this->db->table('sales_taxes');
         $builder->delete(['sale_id' => $saleId]);
+
+        model(Sale_package_opening::class)->deleteBySale($saleId);
 
         $this->db->transComplete();
 

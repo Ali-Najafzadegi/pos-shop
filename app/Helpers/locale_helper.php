@@ -319,14 +319,69 @@ function to_datetime(int $datetime = DEFAULT_DATETIME): string
     return local_date($config['dateformat'] . ' ' . $config['timeformat'], $datetime);
 }
 
+/**
+ * Money is stored in the base currency unit (rial). It can be shown in a larger
+ * unit (toman = 10 rial): stored amounts are divided by this factor for display
+ * and amounts typed by the user are multiplied by it.
+ */
+function money_display_factor(): int
+{
+    $factor = (int) (config(OSPOS::class)->settings['money_display_factor'] ?? 1);
+
+    return $factor > 1 ? $factor : 1;
+}
+
+/**
+ * Extra fraction digits the display unit needs to show a stored amount exactly
+ * (1 for toman, so 12345 rial is «1,234.5 تومان»).
+ */
+function money_display_extra_decimals(): int
+{
+    return (int) round(log10(money_display_factor()));
+}
+
+function money_for_display(float|int|string|null $amount): float
+{
+    return (float) $amount / money_display_factor();
+}
+
+/**
+ * Parses an amount typed in the display unit and returns it in the stored unit.
+ *
+ * @return false|float|string
+ */
+function parse_currency(?string $number): mixed
+{
+    $value = parse_decimals((string) $number);
+
+    if ($value === false || $value === '' || $value === null) {
+        return $value;
+    }
+
+    $factor = money_display_factor();
+
+    // Only scale; rounding to the currency's precision stays with the callers
+    return $factor === 1 ? (float) $value : round((float) $value * $factor, 6);
+}
+
+/**
+ * Discounts are either a percentage or a fixed amount; only fixed amounts are money.
+ *
+ * @return false|float|string
+ */
+function parse_discount(?string $number, int|string|null $discountType): mixed
+{
+    return (int) $discountType === FIXED ? parse_currency($number) : parse_decimals((string) $number);
+}
+
 function to_currency(?string $number): string
 {
-    return to_decimals($number, 'currency_decimals', NumberFormatter::CURRENCY);
+    return to_money_decimals($number, 'currency_decimals', NumberFormatter::CURRENCY);
 }
 
 function to_currency_no_money(?string $number): string
 {
-    return to_decimals($number, 'currency_decimals');
+    return to_money_decimals($number, 'currency_decimals');
 }
 
 function to_currency_tax(?string $number): string
@@ -334,10 +389,38 @@ function to_currency_tax(?string $number): string
     $config = config(OSPOS::class)->settings;
 
     if ($config['tax_included']) {
-        return to_decimals($number, 'tax_decimals', NumberFormatter::CURRENCY);
+        return to_money_decimals($number, 'tax_decimals', NumberFormatter::CURRENCY);
     } else {
-        return to_decimals($number, 'currency_decimals', NumberFormatter::CURRENCY);
+        return to_money_decimals($number, 'currency_decimals', NumberFormatter::CURRENCY);
     }
+}
+
+/**
+ * Formats a stored amount in the display unit. Fraction digits that the display
+ * unit adds are only shown when they are not zero.
+ */
+function to_money_decimals(?string $number, string $decimals, int $type = NumberFormatter::DECIMAL): string
+{
+    if (!isset($number)) {
+        return '';
+    }
+
+    $factor = money_display_factor();
+
+    if ($factor === 1) {
+        return to_decimals($number, $decimals, $type);
+    }
+
+    $config = config(OSPOS::class)->settings;
+    $digits = (int) ($config[$decimals] ?? 0);
+
+    return to_decimals(
+        (string) ((float) $number / $factor),
+        null,
+        $type,
+        $digits,
+        $digits + money_display_extra_decimals()
+    );
 }
 
 function to_tax_decimals($number): string
@@ -360,7 +443,7 @@ function to_quantity_decimals(?string $number): string
 /**
  * Converts a string to locale-specific number format for display.
  */
-function to_decimals(?string $number, ?string $decimals = null, int $type = NumberFormatter::DECIMAL): string
+function to_decimals(?string $number, ?string $decimals = null, int $type = NumberFormatter::DECIMAL, ?int $minFraction = null, ?int $maxFraction = null): string
 {
     if (!isset($number)) {
         return '';
@@ -369,8 +452,8 @@ function to_decimals(?string $number, ?string $decimals = null, int $type = Numb
     $config = config(OSPOS::class)->settings;
     $fmt = new NumberFormatter($config['number_locale'], $type);
     apply_persian_currency_pattern($fmt, $type);
-    $fmt->setAttribute(NumberFormatter::MIN_FRACTION_DIGITS, empty($decimals) ? DEFAULT_PRECISION : $config[$decimals]);
-    $fmt->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, empty($decimals) ? DEFAULT_PRECISION : $config[$decimals]);
+    $fmt->setAttribute(NumberFormatter::MIN_FRACTION_DIGITS, $minFraction ?? (empty($decimals) ? DEFAULT_PRECISION : $config[$decimals]));
+    $fmt->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, $maxFraction ?? (empty($decimals) ? DEFAULT_PRECISION : $config[$decimals]));
 
     if (empty($config['thousands_separator'])) {
         $fmt->setTextAttribute(NumberFormatter::GROUPING_SEPARATOR_SYMBOL, '');

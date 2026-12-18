@@ -3,6 +3,8 @@
 namespace Tests\Support;
 
 use App\Models\Item;
+use App\Models\Item_package;
+use App\Models\Item_package_quantity;
 use Config\Database;
 
 trait ItemFixtureTrait
@@ -28,6 +30,35 @@ trait ItemFixtureTrait
         $itemModel->save_value($itemData);
 
         return (int) $itemData['item_id'];
+    }
+
+    /**
+     * Adds a sealed package size to an item and stocks it in one location.
+     */
+    protected function createTestPackage(int $itemId, float $content, float $sealed, int $locationId, ?float $price = 10.00): int
+    {
+        $model = model(Item_package::class);
+        $model->insert([
+            'item_id'     => $itemId,
+            'name'        => 'Pack ' . $content,
+            'kind'        => PACKAGE_KIND_PACK,
+            'content_qty' => $content,
+            'barcode'     => null,
+            'unit_price'  => $price,
+            'cost_price'  => 1.00,
+            'sort'        => 0,
+            'deleted'     => 0,
+        ]);
+        $packageId = (int) $model->getInsertID();
+
+        model(Item_package_quantity::class)->setQuantity($packageId, $locationId, $sealed);
+
+        return $packageId;
+    }
+
+    protected function getPackageQuantity(int $packageId, int $locationId): float
+    {
+        return model(Item_package_quantity::class)->getQuantity($packageId, $locationId);
     }
 
     protected function getItemQuantity(int $itemId, int $locationId): float

@@ -90,6 +90,7 @@ const DELETED                       = 1;
 const INSUFFICIENT_GIFTCARD_BALANCE = -2;
 const INSUFFICIENT_REWARD_POINTS    = -3;
 const INSUFFICIENT_STOCK            = -4;
+const PACKAGE_OPENING_REQUIRED      = -5;
 
 /**
  * Attribute Related Constants.
@@ -148,6 +149,19 @@ const SALE_TYPE_RETURN = 4;
 
 const PERCENT = 0;
 const FIXED = 1;
+
+// Base unit of an item. Weights are kept in kilograms and volumes in litres,
+// each with three decimals (grams / millilitres); counts are whole numbers.
+const UNIT_COUNT = 0;
+const UNIT_WEIGHT = 1;
+const UNIT_VOLUME = 2;
+
+// Sealed package kinds: a small pack, or a carton / tin / gallon.
+const PACKAGE_KIND_PACK = 0;
+const PACKAGE_KIND_CARTON = 1;
+
+// Prefix of item search values that refer to a sealed package instead of the item.
+const PACKAGE_SEARCH_PREFIX = 'pkg-';
 
 const PRICE_MODE_STANDARD = 0;
 const PRICE_MODE_KIT = 1;

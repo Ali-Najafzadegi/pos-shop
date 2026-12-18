@@ -204,6 +204,7 @@ class Autoload extends AutoloadConfig
         'tabular',
         'locale',
         'jalali',
+        'package',
         'security',
         'plugin'
     ];

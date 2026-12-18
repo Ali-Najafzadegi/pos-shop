@@ -145,7 +145,7 @@ if ($include_hsn) {
                         <td style="text-align: center;"><?= esc($item['hsn_code']) ?></td>
                     <?php endif; ?>
                     <td class="item-name"><?= ($item['is_serialized'] || $item['allow_alt_description']) && !empty($item['description']) ? esc($item['description']) : esc($item['name'] . ' ' . $item['attribute_values']) ?></td>
-                    <td style="text-align: center;"><?= to_quantity_decimals($item['quantity']) ?></td>
+                    <td style="text-align: center;"><?= esc(line_quantity_label($item)) ?></td>
                     <td><?= to_currency($item['price']) ?></td>
                     <td style="text-align: center;"><?= ($item['discount_type'] == FIXED) ? to_currency($item['discount']) : to_decimals($item['discount']) . '%' ?></td>
                     <?php if ($discount > 0): ?>
@@ -222,6 +222,8 @@ foreach ($payments as $payment_id => $payment) {
     </table>
 
     <div id="terms">
+        <?= view('sales/package_openings_note', ['package_openings' => $package_openings ?? []]) ?>
+
         <div id="sale_return_policy">
             <h5>
                 <span><?= nl2br(esc($config['payment_message'])) ?></span>

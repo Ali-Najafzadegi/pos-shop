@@ -61,7 +61,7 @@
                 <tr>
                     <td><?= esc(ucfirst($item['name'] . ' ' . $item['attribute_values'])) ?></td>
                     <td><?= to_currency($item['price']) ?></td>
-                    <td><?= to_quantity_decimals($item['quantity']) ?></td>
+                    <td><?= esc(line_quantity_label($item)) ?></td>
                     <td style="text-align: <?= align_end() ?>;"><?= to_currency($item[($config['receipt_show_total_discount'] ? 'total' : 'discounted_total')]) ?></td>
                 </tr>
                 <tr>
@@ -153,6 +153,8 @@
     </table>
 
     <div id="terms">
+        <?= view('sales/package_openings_note', ['package_openings' => $package_openings ?? []]) ?>
+
         <div id="sale_return_policy" style="text-align: center;">
             <?= nl2br(esc($config['return_policy'])) ?>
         </div>

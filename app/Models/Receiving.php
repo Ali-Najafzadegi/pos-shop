@@ -113,6 +113,7 @@ class Receiving extends Model
             $config = config(OSPOS::class)->settings;
             $cur_item_info = $item->getInfo($item_data['item_id']);
 
+            $packageId = !empty($item_data['package_id']) ? (int) $item_data['package_id'] : null;
             $receivings_items_data = [
                 'receiving_id'       => $receivingId,
                 'item_id'            => $item_data['item_id'],
@@ -125,10 +126,28 @@ class Receiving extends Model
                 'discount_type'      => $item_data['discount_type'],
                 'item_cost_price'    => $cur_item_info->cost_price,
                 'item_unit_price'    => $item_data['price'],
-                'item_location'      => $item_data['item_location']
+                'item_location'      => $item_data['item_location'],
+                'package_id'         => $packageId,
             ];
 
             $builder->insert($receivings_items_data);
+
+            if ($packageId !== null) {
+                // Sealed packages are counted as packages; the item's own cost price is per base unit
+                model(Item_package_quantity::class)->changeQuantity($packageId, (int) $item_data['item_location'], (float) $item_data['quantity']);
+                $inventory->insert([
+                    'trans_date'      => date('Y-m-d H:i:s'),
+                    'trans_items'     => $item_data['item_id'],
+                    'trans_user'      => $employeeId,
+                    'trans_location'  => $item_data['item_location'],
+                    'trans_comment'   => 'RECV ' . $receivingId,
+                    'trans_inventory' => $item_data['quantity'],
+                    'package_id'      => $packageId,
+                ], false);
+                $attribute->copy_attribute_links($item_data['item_id'], 'receiving_id', $receivingId);
+
+                continue;
+            }
 
             $items_received = $item_data['receiving_quantity'] != 0 ? $item_data['quantity'] * $item_data['receiving_quantity'] : $item_data['quantity'];
 
@@ -206,20 +225,28 @@ class Receiving extends Model
             $itemQuantity = model(Item_quantity::class);
 
             foreach ($items as $item) {
+                $packageId = $item['package_id'] !== null ? (int) $item['package_id'] : null;
+                $change = $packageId !== null ? -(float) $item['quantity_purchased'] : $item['quantity_purchased'] * (-$item['receiving_quantity']);
+
                 // Create query to update inventory tracking
                 $invData = [
                     'trans_date'      => date('Y-m-d H:i:s'),
                     'trans_items'     => $item['item_id'],
                     'trans_user'      => $employeeId,
-                    'trans_comment'   => 'Deleting receiving ' . $receivingId,
+                    'trans_comment'   => lang('Receivings.inventory_delete_comment', ['receiving' => 'RECV ' . $receivingId]),
                     'trans_location'  => $item['item_location'],
-                    'trans_inventory' => $item['quantity_purchased'] * (-$item['receiving_quantity'])
+                    'trans_inventory' => $change,
+                    'package_id'      => $packageId,
                 ];
                 // Update inventory
                 $inventory->insert($invData, false);
 
                 // Update quantities
-                $itemQuantity->changeQuantity($item['item_id'], $item['item_location'], $item['quantity_purchased'] * (-$item['receiving_quantity']));
+                if ($packageId !== null) {
+                    model(Item_package_quantity::class)->changeQuantity($packageId, (int) $item['item_location'], $change);
+                } else {
+                    $itemQuantity->changeQuantity($item['item_id'], $item['item_location'], $change);
+                }
             }
         }
 

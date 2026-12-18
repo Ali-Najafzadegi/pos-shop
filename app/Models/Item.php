@@ -64,6 +64,7 @@ class Item extends Model
         'qty_per_pack',
         'pack_name',
         'low_sell_item_id',
+        'base_unit',
         'hsn_code'
     ];
 
@@ -510,6 +511,7 @@ class Item extends Model
         $builder->select('MAX(items.unit_price) AS unit_price');
         $builder->select('MAX(items.reorder_level) AS reorder_level');
         $builder->select('MAX(items.receiving_quantity) AS receiving_quantity');
+        $builder->select('MAX(items.base_unit) AS base_unit');
         $builder->select('MAX(items.pic_filename) AS pic_filename');
         $builder->select('MAX(items.allow_alt_description) AS allow_alt_description');
         $builder->select('MAX(items.is_serialized) AS is_serialized');

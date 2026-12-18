@@ -7,10 +7,13 @@ use App\Models\Customer;
 use App\Models\Dinner_table;
 use App\Models\Item;
 use App\Models\Item_kit_items;
+use App\Models\Item_package;
+use App\Models\Item_package_quantity;
 use App\Models\Item_quantity;
 use App\Models\Item_taxes;
 use App\Models\Enums\Rounding_mode;
 use App\Models\Sale;
+use App\Models\Sale_package_opening;
 use CodeIgniter\Session\Session;
 use App\Models\Stock_location;
 use Config\OSPOS;
@@ -41,6 +44,8 @@ class Sale_lib
     private Dinner_table $dinner_table;
     private Item $item;
     private Item_kit_items $item_kit_items;
+    private Item_package $itemPackage;
+    private Item_package_quantity $itemPackageQuantity;
     private Item_quantity $item_quantity;
     private Item_taxes $item_taxes;
     private Sale $sale;
@@ -57,6 +62,8 @@ class Sale_lib
         $this->dinner_table = model(Dinner_table::class);
         $this->item = model(Item::class);
         $this->item_kit_items = model(Item_kit_items::class);
+        $this->itemPackage = model(Item_package::class);
+        $this->itemPackageQuantity = model(Item_package_quantity::class);
         $this->item_quantity = model(Item_quantity::class);
         $this->item_taxes = model(Item_taxes::class);
         $this->sale = model(Sale::class);
@@ -244,6 +251,7 @@ class Sale_lib
     public function empty_cart(): void
     {
         $this->session->remove('sales_cart');
+        $this->clearPackageOpenings();
         $this->session->remove('return_original_sale_id');
     }
 
@@ -821,7 +829,7 @@ class Sale_lib
     }
 
 
-    public function add_item(string &$item_id, int $itemLocation, string $quantity = '1', string &$discount = '0.0', int $discountType = 0, int $price_mode = PRICE_MODE_STANDARD, ?int $kitPriceOption = null, ?int $kitPrintOption = null, ?string $price_override = null, ?string $description = null, ?string $serialnumber = null, ?int $sale_id = null, bool $include_deleted = false, ?bool $print_option = null, ?bool $line = null): bool
+    public function add_item(string &$item_id, int $itemLocation, string $quantity = '1', string &$discount = '0.0', int $discountType = 0, int $price_mode = PRICE_MODE_STANDARD, ?int $kitPriceOption = null, ?int $kitPrintOption = null, ?string $price_override = null, ?string $description = null, ?string $serialnumber = null, ?int $sale_id = null, bool $include_deleted = false, ?bool $print_option = null, ?bool $line = null, ?int $packageId = null): bool
     {
         $item_info = $this->item->get_info_by_id_or_number($item_id, $include_deleted);
 
@@ -838,6 +846,20 @@ class Sale_lib
 
         $price = $item_info->unit_price;
         $cost_price = $item_info->cost_price;
+        $package = null;
+
+        if ($packageId !== null) {
+            $package = $this->itemPackage->getInfo($packageId);
+
+            // A package without its own price cannot be sold: it is never priced as zero
+            if ($package === null || (int) $package['item_id'] !== (int) $item_id || $package['unit_price'] === null) {
+                return false;
+            }
+
+            $price = $package['unit_price'];
+            $cost_price = $package['cost_price'];
+        }
+
         if ($price_override != null) {
             $price = $price_override;
         }
@@ -890,7 +912,7 @@ class Sale_lib
                 $maxkey = $item['line'];
             }
 
-            if ($item['item_id'] == $item_id && $item['item_location'] == $itemLocation) {
+            if ($item['item_id'] == $item_id && $item['item_location'] == $itemLocation && (int) ($item['package_id'] ?? 0) === (int) ($packageId ?? 0)) {
                 $itemalreadyinsale = true;
                 $updatekey = $item['line'];
                 if (!$item_info->is_serialized) {
@@ -927,6 +949,10 @@ class Sale_lib
             $item_info->name .= NAME_SEPARATOR . $item_info->pack_name;
         }
 
+        if ($package !== null) {
+            $item_info->name .= ' — ' . $package['name'];
+        }
+
         $attribute_links = $this->attribute->get_link_values($item_id, 'sale_id', $sale_id, Attribute::SHOW_IN_SALES)->getRowObject();
 
         // Item already exists and is not serialized, add to quantity
@@ -948,7 +974,9 @@ class Sale_lib
                     'quantity'              => $quantity,
                     'discount'              => $applied_discount,
                     'discount_type'         => $discountType,
-                    'in_stock'              => $this->item_quantity->get_item_quantity($item_id, $itemLocation)->quantity,
+                    'in_stock'              => $package !== null
+                        ? $this->itemPackageQuantity->getQuantity((int) $packageId, $itemLocation)
+                        : $this->item_quantity->get_item_quantity($item_id, $itemLocation)->quantity,
                     'price'                 => $price,
                     'cost_price'            => $cost_price,
                     'total'                 => $total,
@@ -957,7 +985,11 @@ class Sale_lib
                     'stock_type'            => $stock_type,
                     'item_type'             => $item_type,
                     'hsn_code'              => $item_info->hsn_code,
-                    'tax_category_id'       => $item_info->tax_category_id
+                    'tax_category_id'       => $item_info->tax_category_id,
+                    'base_unit'             => normalize_base_unit($item_info->base_unit ?? UNIT_COUNT),
+                    'package_id'            => $package !== null ? (int) $packageId : null,
+                    'package_name'          => $package['name'] ?? null,
+                    'content_qty'           => $package['content_qty'] ?? null,
                 ]
             ];
 
@@ -984,6 +1016,15 @@ class Sale_lib
             if ($item_info->stock_type == HAS_STOCK) {
                 $item_quantity = $this->item_quantity->get_item_quantity($item_id, $itemLocation)->quantity;
                 $quantity_added = $this->get_quantity_already_added($item_id, $itemLocation);
+                $packages = $this->itemPackage->getByItem($item_id);
+
+                if (!empty($packages)) {
+                    $item_quantity = sellable_quantity(
+                        (float) $item_quantity,
+                        $packages,
+                        $this->itemPackageQuantity->getQuantities(array_keys($packages), $itemLocation)
+                    );
+                }
 
                 if ($item_quantity - $quantity_added < 0) {
                     return lang('Sales.quantity_less_than_zero');
@@ -1002,11 +1043,192 @@ class Sale_lib
         $quantity_already_added = '0.0';
         foreach ($items as $item) {
             if ($item['item_id'] == $item_id && $item['item_location'] == $itemLocation) {
-                $quantity_already_added += $item['quantity'];
+                $quantity_already_added += empty($item['package_id'])
+                    ? $item['quantity']
+                    : $item['quantity'] * (float) $item['content_qty'];
             }
         }
 
         return $quantity_already_added;
+    }
+
+    /**
+     * @return array<string, array<int, float>> "itemId:locationId" => package_id => count
+     */
+    public function getPackageOpenings(): array
+    {
+        return $this->session->get('sales_package_openings') ?? [];
+    }
+
+    public function setPackageOpening(int $itemId, int $locationId, int $packageId, float $count): void
+    {
+        $openings = $this->getPackageOpenings();
+        $key = $itemId . ':' . $locationId;
+
+        if ($count > 0) {
+            $openings[$key][$packageId] = $count;
+        } else {
+            unset($openings[$key][$packageId]);
+        }
+
+        if (empty($openings[$key])) {
+            unset($openings[$key]);
+        }
+
+        $this->session->set('sales_package_openings', $openings);
+    }
+
+    public function clearPackageOpenings(): void
+    {
+        $this->session->remove('sales_package_openings');
+    }
+
+    /**
+     * Sealed packages still free in this location: stock minus the package lines in
+     * the cart and the packages chosen to be opened.
+     */
+    public function getAvailablePackages(int $packageId, int $locationId, ?int $excludeLine = null): float
+    {
+        $available = $this->itemPackageQuantity->getQuantity($packageId, $locationId);
+
+        foreach ($this->get_cart() as $line => $item) {
+            if ((int) ($item['package_id'] ?? 0) === $packageId && (int) $item['item_location'] === $locationId
+                && (float) $item['quantity'] > 0 && $line !== $excludeLine) {
+                $available -= (float) $item['quantity'];
+            }
+        }
+
+        foreach ($this->getPackageOpenings() as $key => $packages) {
+            if ((int) explode(':', $key)[1] === $locationId && isset($packages[$packageId])) {
+                $available -= $packages[$packageId];
+            }
+        }
+
+        return $available;
+    }
+
+    /**
+     * For every stocked item sold loose in this cart: whether loose stock covers it and,
+     * when it does not, which sealed packages the seller can open. Chosen openings that
+     * are no longer needed are dropped from the session.
+     *
+     * @return array<string, array> "itemId:locationId" => status
+     */
+    public function getPackageOpeningStatus(): array
+    {
+        if ($this->is_return_mode()) {
+            return [];
+        }
+
+        $groups = [];
+        $packageLines = [];
+
+        foreach ($this->get_cart() as $item) {
+            if ((int) $item['stock_type'] !== HAS_STOCK || (float) $item['quantity'] <= 0) {
+                continue;
+            }
+
+            $key = $item['item_id'] . ':' . $item['item_location'];
+
+            if (!empty($item['package_id'])) {
+                $packageLines[$key][(int) $item['package_id']] = ($packageLines[$key][(int) $item['package_id']] ?? 0) + (float) $item['quantity'];
+                continue;
+            }
+
+            $groups[$key] ??= [
+                'item_id'     => (int) $item['item_id'],
+                'location_id' => (int) $item['item_location'],
+                'name'        => $item['name'],
+                'base_unit'   => (int) ($item['base_unit'] ?? UNIT_COUNT),
+                'needed'      => 0.0,
+            ];
+            $groups[$key]['needed'] += (float) $item['quantity'];
+        }
+
+        $openings = $this->getPackageOpenings();
+        $packagesByItem = $this->itemPackage->getByItems(array_column($groups, 'item_id'));
+        $status = [];
+
+        foreach ($groups as $key => $group) {
+            $packages = $packagesByItem[$group['item_id']] ?? [];
+
+            if (empty($packages)) {
+                unset($openings[$key]);
+                continue;
+            }
+
+            $sealed = $this->itemPackageQuantity->getQuantities(array_keys($packages), $group['location_id']);
+            $available = [];
+
+            foreach ($packages as $packageId => $package) {
+                $available[$packageId] = max(0.0, $sealed[$packageId] - ($packageLines[$key][$packageId] ?? 0));
+            }
+
+            $open = (float) $this->item_quantity->get_item_quantity($group['item_id'], $group['location_id'])->quantity;
+            $resolved = resolve_package_openings($group['needed'], $open, $packages, $available, $openings[$key] ?? []);
+
+            if (empty($resolved['chosen'])) {
+                unset($openings[$key]);
+            } else {
+                $openings[$key] = $resolved['chosen'];
+            }
+
+            $remaining = $available;
+            foreach ($resolved['chosen'] as $packageId => $count) {
+                $remaining[$packageId] -= $count;
+            }
+
+            $status[$key] = $group + [
+                'open'       => $open,
+                'shortage'   => $resolved['shortage'],
+                'chosen'     => $resolved['chosen'],
+                'can_open'   => $resolved['can_open'],
+                'packages'   => $packages,
+                'available'  => $remaining,
+                'suggestion' => $resolved['shortage'] > 0 ? suggest_package_openings($resolved['shortage'], $packages, $remaining) : [],
+            ];
+        }
+
+        $this->session->set('sales_package_openings', $openings);
+
+        return $status;
+    }
+
+    /**
+     * True when a loose quantity is not covered by loose stock although sealed packages
+     * exist that the seller has not chosen to open yet.
+     */
+    public function needsPackageOpening(): bool
+    {
+        foreach ($this->getPackageOpeningStatus() as $status) {
+            if ($status['shortage'] > 0 && $status['can_open']) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array<int, array{item_id: int, package_id: int, location_id: int, quantity: float, content_qty: float}>
+     */
+    public function getPackageOpeningsForSave(): array
+    {
+        $rows = [];
+
+        foreach ($this->getPackageOpeningStatus() as $status) {
+            foreach ($status['chosen'] as $packageId => $count) {
+                $rows[] = [
+                    'item_id'     => $status['item_id'],
+                    'package_id'  => $packageId,
+                    'location_id' => $status['location_id'],
+                    'quantity'    => $count,
+                    'content_qty' => (float) $status['packages'][$packageId]['content_qty'],
+                ];
+            }
+        }
+
+        return $rows;
     }
 
     public function get_item_id(string $line_to_get): int
@@ -1084,7 +1306,7 @@ class Sale_lib
         $this->remove_customer();
 
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
-            $this->add_item($row->item_id, $row->item_location, -$row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, null, true);
+            $this->add_item($row->item_id, $row->item_location, -$row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, null, true, packageId: $row->package_id !== null ? (int) $row->package_id : null);
         }
 
         $this->set_customer($this->sale->get_customer($sale_id)->person_id);
@@ -1118,7 +1340,11 @@ class Sale_lib
         $this->remove_customer();
 
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
-            $this->add_item($row->item_id, $row->item_location, $row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, $sale_id, true, $row->print_option);
+            $this->add_item($row->item_id, $row->item_location, $row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, $sale_id, true, $row->print_option, packageId: $row->package_id !== null ? (int) $row->package_id : null);
+        }
+
+        foreach (model(Sale_package_opening::class)->getBySale($sale_id) as $opening) {
+            $this->setPackageOpening((int) $opening['item_id'], (int) $opening['location_id'], (int) $opening['package_id'], (float) $opening['quantity']);
         }
 
         $this->session->set('cash_mode', CASH_MODE_FALSE);
@@ -1182,6 +1408,7 @@ class Sale_lib
         $this->empty_payments();
         $this->remove_customer();
         $this->clear_cash_flags();
+        $this->clearPackageOpenings();
         $this->session->remove('return_original_sale_id');
     }
 

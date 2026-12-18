@@ -144,7 +144,7 @@ if (isset($error_message)) {
                         <td style="text-align: center;"><?= esc($item['hsn_code']) ?></td>
                     <?php endif; ?>
                     <td class="item-name"><?= esc($item['name']) ?></td>
-                    <td style="text-align: center;"><?= to_quantity_decimals($item['quantity']) ?></td>
+                    <td style="text-align: center;"><?= esc(line_quantity_label($item)) ?></td>
                     <td><?= to_currency($item['price']) ?></td>
                     <td style="text-align: center;"><?= ($item['discount_type'] == FIXED) ? to_currency($item['discount']) : to_decimals($item['discount']) . '%' ?></td>
                     <?php if ($discount > 0): ?>
@@ -223,6 +223,8 @@ if (isset($error_message)) {
     </table>
 
     <div id="terms">
+        <?= view('sales/package_openings_note', ['package_openings' => $package_openings ?? []]) ?>
+
         <div id="sale_return_policy">
             <h5>
                 <span><?= nl2br($config['payment_message']) ?></span>
