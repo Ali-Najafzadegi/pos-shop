@@ -1,0 +1,93 @@
+/*
+ * Vazirmatn by Saber Rastikerdar, SIL Open Font License 1.1 (see fonts/vazirmatn/OFL.txt).
+ * Served locally so pages never wait on an external font service.
+ *
+ * "Vazirmatn FD" draws the Latin digits 0-9 as Persian digits (۰-۹). The values
+ * stay Latin in inputs, scripts and the database; only their appearance changes.
+ */
+@font-face {
+    font-family: 'Vazirmatn';
+    src: url('../fonts/vazirmatn/Vazirmatn-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Vazirmatn';
+    src: url('../fonts/vazirmatn/Vazirmatn-Medium.woff2') format('woff2');
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Vazirmatn';
+    src: url('../fonts/vazirmatn/Vazirmatn-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Vazirmatn FD';
+    src: url('../fonts/vazirmatn/Vazirmatn-FD-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Vazirmatn FD';
+    src: url('../fonts/vazirmatn/Vazirmatn-FD-Medium.woff2') format('woff2');
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Vazirmatn FD';
+    src: url('../fonts/vazirmatn/Vazirmatn-FD-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+html.lang-fa,
+html.lang-fa body,
+html.lang-fa h1, html.lang-fa h2, html.lang-fa h3,
+html.lang-fa h4, html.lang-fa h5, html.lang-fa h6,
+html.lang-fa .h1, html.lang-fa .h2, html.lang-fa .h3,
+html.lang-fa .h4, html.lang-fa .h5, html.lang-fa .h6,
+html.lang-fa .tooltip, html.lang-fa .popover,
+html.lang-fa input, html.lang-fa button, html.lang-fa select,
+html.lang-fa textarea, html.lang-fa .btn,
+html.lang-fa .navbar, html.lang-fa .dropdown-menu {
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+}
+
+html.lang-fa.fa-digits,
+html.lang-fa.fa-digits body,
+html.lang-fa.fa-digits h1, html.lang-fa.fa-digits h2, html.lang-fa.fa-digits h3,
+html.lang-fa.fa-digits h4, html.lang-fa.fa-digits h5, html.lang-fa.fa-digits h6,
+html.lang-fa.fa-digits .h1, html.lang-fa.fa-digits .h2, html.lang-fa.fa-digits .h3,
+html.lang-fa.fa-digits .h4, html.lang-fa.fa-digits .h5, html.lang-fa.fa-digits .h6,
+html.lang-fa.fa-digits .tooltip, html.lang-fa.fa-digits .popover,
+html.lang-fa.fa-digits input, html.lang-fa.fa-digits button, html.lang-fa.fa-digits select,
+html.lang-fa.fa-digits textarea, html.lang-fa.fa-digits .btn,
+html.lang-fa.fa-digits .navbar, html.lang-fa.fa-digits .dropdown-menu {
+    font-family: 'Vazirmatn FD', 'Vazirmatn', Tahoma, sans-serif;
+}
+
+/* Barcodes, codes and technical values keep Latin digits */
+html.lang-fa .ltr-digits,
+html.lang-fa .font-monospace,
+html.lang-fa code,
+html.lang-fa pre,
+html.lang-fa kbd {
+    font-family: 'Vazirmatn', Menlo, Consolas, monospace;
+}
+
+html.lang-fa .glyphicon {
+    font-family: 'Glyphicons Halflings';
+}

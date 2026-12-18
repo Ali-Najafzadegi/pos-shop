@@ -1,0 +1,256 @@
+/* Jalali date and date-range pickers (public/js/jalali-calendar.js) */
+.jdp-popup {
+    position: absolute;
+    z-index: 2050; /* above Bootstrap modals and bootstrap-dialog */
+    min-width: 260px;
+    padding: 8px;
+    background: #fff;
+    color: #333;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    border-radius: 6px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+    direction: rtl;
+    text-align: right;
+    font-size: 13px;
+    user-select: none;
+}
+
+.jdp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin-bottom: 6px;
+}
+
+.jdp-selects {
+    display: flex;
+    gap: 4px;
+    flex: 1;
+}
+
+.jdp-selects select.form-control {
+    height: 28px;
+    padding: 2px 4px;
+    flex: 1;
+}
+
+.jdp-title {
+    flex: 1;
+    text-align: center;
+    font-weight: bold;
+}
+
+.jdp-nav {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    background: transparent;
+    border-radius: 4px;
+    color: inherit;
+    padding: 0;
+}
+
+button.jdp-nav:hover {
+    background: #eee;
+}
+
+.jdp-days {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 2px;
+}
+
+.jdp-days th {
+    text-align: center;
+    font-weight: normal;
+    color: #888;
+    padding: 2px 0;
+    font-size: 12px;
+}
+
+.jdp-days td {
+    text-align: center;
+    width: 32px;
+    height: 30px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.jdp-days td.jdp-empty,
+.jdp-days td.jdp-disabled {
+    cursor: default;
+}
+
+.jdp-days td.jdp-disabled {
+    color: #ccc;
+}
+
+.jdp-days td.jdp-day:hover {
+    background: #e8eef3;
+}
+
+.jdp-days .jdp-holiday {
+    color: #c0392b;
+}
+
+.jdp-days td.jdp-today-cell {
+    box-shadow: inset 0 0 0 1px #18bc9c;
+    font-weight: bold;
+}
+
+.jdp-days td.jrp-in-range {
+    background: #dbe9f6;
+    border-radius: 0;
+}
+
+.jdp-days td.jdp-selected,
+.jdp-days td.jdp-selected:hover {
+    background: #2c3e50;
+    color: #fff;
+}
+
+.jdp-time {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.jdp-time-label {
+    color: #777;
+}
+
+.jdp-time-fields {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    direction: ltr;
+}
+
+.jdp-time input {
+    width: 48px;
+    height: 28px;
+    text-align: center;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+}
+
+.jdp-foot {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+    gap: 6px;
+}
+
+/* Range picker */
+.jrp-input {
+    cursor: pointer;
+    background-color: #fff !important;
+    direction: rtl;
+}
+
+.jrp-popup {
+    min-width: 0;
+}
+
+@media (min-width: 800px) {
+    .jrp-popup.jrp-wide .jrp-body {
+        flex-wrap: nowrap;
+    }
+
+    .jrp-popup.jrp-wide .jrp-foot {
+        flex-wrap: wrap;
+    }
+
+    .jrp-popup.jrp-wide .jrp-body {
+        display: grid;
+        grid-template-columns: auto auto;
+        gap: 8px 12px;
+    }
+
+    .jrp-popup.jrp-wide .jrp-foot {
+        grid-column: 1 / -1;
+    }
+}
+
+.jrp-body {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.jrp-ranges {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    min-width: 190px;
+}
+
+.jrp-ranges li {
+    padding: 5px 10px;
+    margin-bottom: 2px;
+    border-radius: 4px;
+    cursor: pointer;
+    background: #f5f5f5;
+    white-space: nowrap;
+}
+
+.jrp-ranges li:hover {
+    background: #e8eef3;
+}
+
+.jrp-ranges li.active {
+    background: #2c3e50;
+    color: #fff;
+}
+
+.jrp-calendars {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.jrp-calendar {
+    width: 250px;
+}
+
+.jrp-foot {
+    flex-basis: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-top: 1px solid #eee;
+    padding-top: 8px;
+}
+
+.jrp-summary {
+    flex: 1;
+}
+
+.jrp-times {
+    display: flex;
+    gap: 4px;
+    direction: ltr;
+}
+
+.jrp-times input {
+    width: 110px;
+}
+
+@media (max-width: 767px) {
+    .jrp-calendar {
+        width: 100%;
+    }
+
+    .jrp-ranges {
+        min-width: 100%;
+    }
+}
+
+@media print {
+    .jdp-popup {
+        display: none !important;
+    }
+}

@@ -1,0 +1,46 @@
+include:
+    - docker/docker-mysql.yml
+
+services:
+    ospos:
+        # Built from this project (with the Persian changes) instead of the upstream image.
+        # Run `composer install --no-dev` and `npm ci && npm run build` before `docker compose up --build`.
+        build:
+            context: .
+            target: ospos
+        image: tarazoo-pos:local
+        restart: always
+        depends_on:
+            - mysql
+        ports:
+            - "80:80"
+        networks:
+            - app_net
+        command: ["sh", "-c", "exec apache2-foreground"]
+        volumes:
+            # Dedicated config-directory bind so env:provision can atomically
+            # replace .env via rename() (single-file mounts block rename on
+            # Linux) while the rest of /app stays image-owned, preserving the
+            # www-data ownership of writable/cache. OSPOS_ENV_DIR points the
+            # app at this directory for .env and .env.lock.
+            - type: bind
+              source: ./docker-config
+              target: /run/ospos-config
+            - type: volume
+              source: uploads
+              target: /app/public/uploads
+            - type: volume
+              source: logs
+              target: /app/writable/logs
+        environment:
+            - OSPOS_ENV_DIR=/run/ospos-config
+            - OSPOS_ENV_GROUP=www-data
+            - CI_ENVIRONMENT=production
+            - ALLOWED_HOSTNAMES=localhost
+            - FORCE_HTTPS=false
+            - PHP_TIMEZONE=Asia/Tehran
+            - MYSQL_USERNAME=admin
+            - MYSQL_PASSWORD=pointofsale
+            - MYSQL_DB_NAME=ospos
+            - MYSQL_HOST_NAME=mysql
+            - THROTTLE_KEY=${THROTTLE_KEY}

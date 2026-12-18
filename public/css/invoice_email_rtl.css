@@ -1,0 +1,39 @@
+/*
+ * Right-to-left additions for the e-mailed sale documents (invoice, quote,
+ * work order, receipt). Appended to invoice_email.css for Persian.
+ * E-mail clients rarely have Vazirmatn, so common system fonts with Persian
+ * glyphs come first.
+ */
+body,
+pre,
+#page-wrap {
+    direction: rtl;
+    text-align: right;
+    font-family: Tahoma, 'Vazirmatn', 'Segoe UI', Arial, sans-serif;
+}
+
+#header,
+#terms h5 {
+    letter-spacing: 0;
+}
+
+#logo {
+    text-align: left;
+}
+
+#meta td,
+#meta-content {
+    text-align: left;
+}
+
+#meta td.meta-head {
+    text-align: right;
+}
+
+#items td.total-line {
+    text-align: left;
+}
+
+table {
+    direction: rtl;
+}

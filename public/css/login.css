@@ -1,0 +1,196 @@
+/* Standard Dekstop Styling */
+html {
+    height: -webkit-fill-available; /* Prevent mobile webkit browsers from dropping footer behind the navigation bar */
+}
+
+body {
+    min-height: 100vh;
+    min-height: -webkit-fill-available; /* Prevent mobile webkit browsers from dropping footer behind the navigation bar */
+}
+
+.container-login,
+.footer {
+    max-width: 720px;
+}
+
+.container-login {
+    min-height: 405px;
+}
+
+.box-logo {
+    width: 40%;
+}
+
+.logo {
+    object-fit: contain; /* Logo contains aspect ratio */
+    max-width: 405px; /* Prevent horizontal logo going too big on large mobile screens */
+    max-height: calc(405px - 3rem); /* Container height minus container padding */
+}
+
+img.logo {
+    filter: drop-shadow(1px 0 0 rgba(255, 255, 255, 0.87)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.87)) drop-shadow(-1px 0 0 rgba(255, 255, 255, 0.87)) drop-shadow(0 -1px 0 rgba(255, 255, 255, 0.87)); /* White border around Company Logo for correct display on darker themes */
+}
+
+.box-login {
+    width: 60%;
+}
+
+.box-login form {
+    width: 100%; /* Login box content full width */
+}
+
+.box-login .form-floating:focus-within,
+.box-login .input-group:focus-within {
+    z-index: 2;
+}
+
+.box-login input[name="username"],
+.box-login span[id="input-username"] {
+    margin-bottom: -1px;
+    border-bottom-right-radius: 0 !important;
+    border-bottom-left-radius: 0 !important;
+}
+
+.box-login input[name="password"],
+.box-login span[id="input-password"] {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+
+.alert div:not(:first-child) {
+    margin-top: 1rem; /* Space between multiple validation errors */
+}
+
+.bi {
+    height: 1em;
+}
+
+footer a:not(:hover) {
+    text-decoration: none;
+}
+
+/* Mobile Styling */
+@media (max-width: 767.98px) {
+    .container-login {
+        min-height: auto;
+    }
+
+    .box-logo,
+    .box-login {
+        width: 100%;
+    }
+
+    .box-logo {
+        border-right: none !important;
+    }
+
+    .logo {
+        max-height: 150px;
+    }
+
+    .footer {
+        max-width: 100%;
+        border-radius: 0 !important;
+    }
+}
+
+/* QHD Styling */
+@media (min-width: 2560px) {
+    .container-login,
+    .footer {
+        max-width: 960px;
+    }
+
+    .container-login {
+        min-height: 540px;
+    }
+
+    .logo {
+        max-height: calc(540px - 3rem);
+    }
+}
+
+/* 4K Styling */
+@media (min-width: 3840px) {
+    .container-login,
+    .footer {
+        max-width: 1140px;
+    }
+
+    .container-login {
+        min-height: 641.25px;
+    }
+
+    .logo {
+        max-height: calc(641.25px - 3rem);
+    }
+}
+
+/* Specific Styling */
+@media (max-width: 359.98px) {
+    .g-recaptcha {
+        overflow-x: auto; /* Makes sure reCAPTCHA is usable on the smallest screens */
+        min-height: 86px;
+    }
+}
+
+/* Right-to-left (Persian) */
+html[dir="rtl"] body {
+    direction: rtl;
+    text-align: right;
+}
+
+html[dir="rtl"] .box-logo.border-end {
+    border-right: 0 !important;
+    border-left: var(--bs-border-width) var(--bs-border-style) var(--bs-border-color) !important;
+}
+
+html[dir="rtl"] .form-floating > label {
+    left: auto;
+    right: 0;
+    transform-origin: 100% 0;
+}
+
+html[dir="rtl"] .form-floating > .form-control:focus ~ label,
+html[dir="rtl"] .form-floating > .form-control:not(:placeholder-shown) ~ label {
+    transform: scale(0.85) translateY(-0.5rem) translateX(-0.15rem);
+}
+
+html[dir="rtl"] .input-group > :not(:first-child):not(.dropdown-menu):not(.valid-tooltip):not(.valid-feedback):not(.invalid-tooltip):not(.invalid-feedback) {
+    margin-left: 0;
+    margin-right: calc(var(--bs-border-width) * -1);
+    border-radius: var(--bs-border-radius) 0 0 var(--bs-border-radius);
+}
+
+html[dir="rtl"] .input-group:not(.has-validation) > :not(:last-child):not(.dropdown-toggle):not(.dropdown-menu):not(.form-floating) {
+    border-radius: 0 var(--bs-border-radius) var(--bs-border-radius) 0;
+}
+
+html[dir="rtl"] footer .footer {
+    direction: ltr;
+}
+
+html.fa-digits footer .footer,
+html.fa-digits footer .footer * {
+    font-family: 'Vazirmatn', Tahoma, sans-serif !important;
+}
+
+html.lang-fa body,
+html.lang-fa .btn,
+html.lang-fa input,
+html.lang-fa h3 {
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+}
+
+html.lang-fa.fa-digits body,
+html.lang-fa.fa-digits .btn,
+html.lang-fa.fa-digits input,
+html.lang-fa.fa-digits h3 {
+    font-family: 'Vazirmatn FD', 'Vazirmatn', Tahoma, sans-serif;
+}
+
+@media (max-width: 767.98px) {
+    html[dir="rtl"] .box-logo.border-end {
+        border-left: 0 !important;
+    }
+}
